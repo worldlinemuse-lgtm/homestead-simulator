@@ -55,6 +55,7 @@ export function mountNativeWorldConsole({controller,scene,root,solarSim,onError=
   save.type="submit";save.textContent="Apply native equipment settings";
   settings.append(save);
   const hydraulic=doc.createElement("fieldset");
+  hydraulic.dataset.nativeHydraulicGroup="true";hydraulic.tabIndex=-1;
   const legend=doc.createElement("legend");
   legend.textContent="Live hydraulic components";
   hydraulic.append(legend);

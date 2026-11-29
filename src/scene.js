@@ -704,6 +704,18 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     water.add(cyl(.17,.17,.16,brass,x,3.8,-1,12));
   }
   water.add(box(2.0,.8,.28,m.darkWood,4.0,1.95,1.15));
+  // Physical skid support and reject manifold, illustrative geometry only.
+  for(const x of [1.0,7.0])for(const z of [-2.2,.2]){
+    water.add(roPick(box(.18,.42,.18,m.steel,x,.22,z)));
+    water.add(roPick(box(.48,.08,.48,m.steel,x,.06,z)));
+  }
+  const rejectHeader=cyl(.10,.10,6.0,m.pipe,4.0,.70,.65,12);
+  rejectHeader.rotation.z=Math.PI/2;water.add(roPick(rejectHeader));
+  for(const x of [2.0,4.0,6.0]){
+    const branch=cyl(.075,.075,.85,m.pipe,x,.70,.22,12);
+    branch.rotation.x=Math.PI/2;water.add(roPick(branch));
+  }
+  water.add(roPick(cyl(.13,.13,.65,brass,7.0,.40,.65,12)));
 
   // Tank positioned uphill from the farm, stainless jacket and actual model water level.
   const tankX=12,tankZ=-17;
