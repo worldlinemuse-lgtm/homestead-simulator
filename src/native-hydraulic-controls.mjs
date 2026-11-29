@@ -6,7 +6,7 @@ export function hydraulicControls(world){
   const seen=new Set();
   return parts.flatMap(part=>{
     const id=String(part.id);
-    if(part.id==null||seen.has(id))throw new Error("Invalid native hydraulic identity");
+    if(part.id==null||id.trim()===""||seen.has(id))throw new Error("Invalid native hydraulic identity");
     seen.add(id);
     return Object.entries(RULES[part.type]||{}).filter(([key])=>Object.hasOwn(part.params||{},key)).map(([key,[min,max,label]])=>({id,type:part.type,key,min,max,label,value:part.params[key]}));
   });
