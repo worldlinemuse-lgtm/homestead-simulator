@@ -195,3 +195,30 @@ test("native hydraulic controls apply edits to exact source part identities",()=
   assert.equal(errors.length,1);
   ui.dispose();
 });
+
+test("Farm equipment readout uses measured per-fixture electricity and clears after edits",()=>{
+  const metered=args=>{
+    const r=advanceHour(args);
+    r.ledger=r.ledger.map(row=>({...row,requestedWh:3,deliveredWh:1.5,farmServedWh:1.5,
+      native:{farm:{equipment:[
+        {id:"h",type:"heater",requestedWh:1,servedWh:1},
+        {id:"f",type:"fan",requestedWh:2,servedWh:.5}
+      ]}}}));
+    r.totals.energyRequestedWh=180;r.totals.energyDeliveredWh=90;
+    return r;
+  };
+  const controller=createOriginalNativeController({initialState:state,advanceHour:metered});
+  const root=new Element(document,"main");
+  const ui=mountNativeWorldConsole({controller,root,scene:{renderNativeWorld(){}}});
+  const panel=root.children[0].children.find(e=>e.dataset.nativeFarmMeter==="true");
+  assert.equal(panel.hidden,true);
+  root.children[0].children[2].click();
+  assert.equal(panel.hidden,false);
+  assert.deepEqual(panel.children[1].children.map(e=>e.textContent),[
+    "heater #h","60.00 / 60.00 Wh delivered · 0.00 Wh unmet",
+    "fan #f","30.00 / 120.00 Wh delivered · 90.00 Wh unmet"]);
+  ui.editAsset("tank",draft=>{draft.waterCapacityL=12;});
+  assert.equal(panel.hidden,true);
+  assert.equal(panel.children.length,0);
+  ui.dispose();
+});

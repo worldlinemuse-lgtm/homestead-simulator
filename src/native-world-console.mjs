@@ -32,6 +32,41 @@ export function mountNativeWorldConsole({controller,scene,root,solarSim,onError=
   const metering=doc.createElement("output");
   metering.setAttribute("aria-live","polite");
   const table=doc.createElement("dl");
+  const farmMeter=doc.createElement("section");
+  farmMeter.dataset.nativeFarmMeter="true";
+  farmMeter.hidden=true;
+  const renderFarmMeter=ledger=>{
+    farmMeter.replaceChildren();
+    farmMeter.hidden=true;
+    if(!Array.isArray(ledger)||!ledger.length)return;
+    const fixtures=new Map();
+    for(const minute of ledger){
+      const devices=minute.native?.farm?.equipment;
+      if(!Array.isArray(devices))return; // no invented attribution for unmetered batches
+      const seen=new Set();
+      for(const item of devices){
+        if(item.id==null||!String(item.id).trim()||seen.has(String(item.id))||
+          !Number.isFinite(item.requestedWh)||!Number.isFinite(item.servedWh)||
+          item.requestedWh<0||item.servedWh<0||item.servedWh>item.requestedWh+1e-7)return;
+        const id=String(item.id);seen.add(id);
+        const total=fixtures.get(id)||{id,type:item.type,requestedWh:0,servedWh:0};
+        if(total.type!==item.type)return;
+        total.requestedWh+=item.requestedWh;total.servedWh+=item.servedWh;
+        fixtures.set(id,total);
+      }
+    }
+    if(!fixtures.size)return;
+    const title=doc.createElement("h4");
+    title.textContent="Farm equipment electricity · last "+(ledger.length/60)+" h";
+    const list=doc.createElement("dl");
+    for(const item of fixtures.values()){
+      const name=doc.createElement("dt"),value=doc.createElement("dd");
+      name.textContent=item.type+" #"+item.id;
+      value.textContent=item.servedWh.toFixed(2)+" / "+item.requestedWh.toFixed(2)+" Wh delivered · "+Math.max(0,item.requestedWh-item.servedWh).toFixed(2)+" Wh unmet";
+      list.append(name,value);
+    }
+    farmMeter.append(title,list);farmMeter.hidden=false;
+  };
   const settings=doc.createElement("form");
   settings.className="nativeWorldSettings";
   const controls=[
@@ -92,7 +127,7 @@ export function mountNativeWorldConsole({controller,scene,root,solarSim,onError=
     }
     hydraulic.hidden=fields.length===0;
   };
-  container.append(heading,status,advance,day,settings,hydraulic,exportButton,metering,table);
+  container.append(heading,status,advance,day,settings,hydraulic,exportButton,metering,table,farmMeter);
   root.append(container);
   let disposed=false;
   let latestMinute=null;
@@ -115,7 +150,9 @@ export function mountNativeWorldConsole({controller,scene,root,solarSim,onError=
     renderNativeWorld(snapshot,revision){
       latestMinute=snapshot.clockMinute;
       renderHydraulic(snapshot);
-      if(typeof controller.lastBatch==="function" && controller.lastBatch()===null){lastLedger=null;exportButton.disabled=true;metering.textContent="";}
+      const batch=typeof controller.lastBatch==="function"?controller.lastBatch():null;
+      renderFarmMeter(batch?.ledger);
+      if(batch===null){lastLedger=null;exportButton.disabled=true;metering.textContent="";}
       // A committed external edit must refresh the form even if it has focus;
       // otherwise applying another field could restore obsolete native settings.
       {
