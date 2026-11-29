@@ -6,6 +6,7 @@ import {FARM_PERIMETER,GARDEN_PLAN,gardenBounds,fenceToGardenClearance,
   nativeCoopRunPortal,aabbOverlap,FARM_ELECTRICAL_ROUTE,
   FARM_WATER_SUPPLY_ROUTE,utilityFenceClearance} from "./plot-layout.mjs";
 import {seasonalSun} from "./seasonal-sun.mjs";
+import {nativeHydraulicPickPlan} from "./native-hydraulic-controls.mjs";
 import {solarPostMount} from "./visual-layout.mjs";
 import {nativeCoopRoofPlacement,nativeCoopGableProfile} from "./coop-roof-geometry.mjs";
 
@@ -704,6 +705,55 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     water.add(cyl(.17,.17,.16,brass,x,3.8,-1,12));
   }
   water.add(box(2.0,.8,.28,m.darkWood,4.0,1.95,1.15));
+  // Physical skid support and reject manifold, illustrative geometry only.
+  for(const x of [1.0,7.0])for(const z of [-2.2,.2]){
+    water.add(roPick(box(.18,.42,.18,m.steel,x,.22,z)));
+    water.add(roPick(box(.48,.08,.48,m.steel,x,.06,z)));
+  }
+  const rejectHeader=cyl(.10,.10,6.0,m.pipe,4.0,.70,.65,12);
+  rejectHeader.rotation.z=Math.PI/2;water.add(roPick(rejectHeader));
+  for(const x of [2.0,4.0,6.0]){
+    const branch=cyl(.075,.075,.85,m.pipe,x,.70,.22,12);
+    branch.rotation.x=Math.PI/2;water.add(roPick(branch));
+  }
+  water.add(roPick(cyl(.13,.13,.65,brass,7.0,.40,.65,12)));
+
+  // Additional individually selectable source devices when a role has more
+  // than one native component. This is a visual inventory, not a pipe solver.
+  const nativeWaterDevices=new THREE.Group();
+  water.add(nativeWaterDevices);
+  let nativeWaterSignature="",nativeWaterPlan=[];
+  function syncNativeWaterDevices(parts){
+    const plan=nativeHydraulicPickPlan(parts);
+    const signature=JSON.stringify(plan);
+    if(signature===nativeWaterSignature)return;
+    nativeWaterSignature=signature;nativeWaterPlan=plan;
+    for(const device of [...nativeWaterDevices.children]){
+      device.traverse(o=>{
+        if(!o.isMesh)return;
+        const i=selectable.indexOf(o);if(i>=0)selectable.splice(i,1);
+        o.geometry.dispose();
+      });
+      nativeWaterDevices.remove(device);
+    }
+    const multiple=plan.filter(p=>plan.filter(other=>other.type===p.type).length>1);
+    for(const [i,p] of multiple.entries()){
+      const device=new THREE.Group();
+      const x=-2.8+(i%4)*2.0,z=3.8+Math.floor(i/4)*2.1;
+      device.position.set(x,terrainY(water.position.x+x,water.position.z+z)-water.position.y,z);
+      device.userData={kind:"water",label:p.label,nativeHydraulicId:p.id};
+      device.add(box(1.65,.22,1.45,m.concrete,0,.13,0));
+      if(p.type==="pump_sky"){
+        const body=cyl(.44,.44,1.15,m.metal,0,.85,0,20);
+        body.rotation.z=Math.PI/2;device.add(body);
+        device.add(box(1.25,.35,.85,m.steel,0,.45,0));
+      }else{
+        device.add(cyl(.43,.43,1.5,roShell,0,1.0,0,24));
+        device.add(cyl(.49,.49,.15,roCollar,0,1.75,0,24));
+      }
+      nativeWaterDevices.add(device);select(device);
+    }
+  }
 
   // Tank positioned uphill from the farm, stainless jacket and actual model water level.
   const tankX=12,tankZ=-17;
@@ -1569,7 +1619,14 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         if(kind==="chicken"||kind==="rabbit"){
           onSelect("farm",(kind==="chicken"?"Chicken":"Rabbit")+" #"+g.userData.id);
           focusAnimal(g);
-        }else onSelect(kind,g.userData.label);
+        }else {
+          let nativeHydraulicId=g.userData.nativeHydraulicId;
+          if(kind==="water"&&nativeHydraulicId===undefined){
+            const candidates=nativeWaterPlan.filter(p=>p.label===g.userData.label);
+            if(candidates.length===1)nativeHydraulicId=candidates[0].id;
+          }
+          onSelect(kind,g.userData.label,{nativeHydraulicId});
+        }
       }
     }
   });
@@ -1862,7 +1919,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       if(lastModelHour>=0){visualTime+=.8;for(const f of flows)f.phase=(f.phase+.045)%1}
       lastModelHour=snapshot.clock.hours;
     }
-    data=snapshot;syncAnimals(snapshot.farm);
+    data=snapshot;syncNativeWaterDevices(snapshot.nativeWaterParts);syncAnimals(snapshot.farm);
     syncNativeEnclosures(snapshot.farm,snapshot.farmWorldOriginM);
     // Native farm-world motion is an explicit, read-only optional integration.
     // Never infer native agent positions from biological aggregates or invent them.

@@ -995,7 +995,14 @@ try{scene=makeScene($("world"),(kind,label,options={})=>{
    if(typeof nativeMode!=="undefined"&&nativeMode){
      jumpToUtility("nativeCoupledControls");
      if(selectedWaterRole==="storage")nativeRoot.querySelector("[name=waterCapacityL]")?.focus({preventScroll:true});
-     else $("pumpPressure").focus({preventScroll:true});
+     else {
+       const field=selectedWaterRole==="ro"?"drain":"psi";
+       const candidates=[...nativeRoot.querySelectorAll("[data-native-hydraulic-field]")].filter(input=>input.dataset.nativeHydraulicField===field);
+       const exact=options.nativeHydraulicId===undefined?null:candidates.find(input=>input.dataset.nativeHydraulicId===options.nativeHydraulicId);
+       if(exact)exact.focus({preventScroll:true});
+       else if(options.nativeHydraulicId===undefined&&candidates.length===1)candidates[0].focus({preventScroll:true});
+       else nativeRoot.querySelector("[data-native-hydraulic-group]")?.focus({preventScroll:true});
+     }
      return;
    }
    // A source reference study, not an edit to the coupled equipment inventory.

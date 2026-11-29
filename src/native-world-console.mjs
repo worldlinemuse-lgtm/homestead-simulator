@@ -1,4 +1,5 @@
 import {editOriginalSolarSetting,SOLAR_FIELDS,originalBatteryCapacityWh} from "./native-equipment-edits.mjs";
+import {hydraulicControls,editHydraulicPart} from "./native-hydraulic-controls.mjs";
 import {bindNativeWorldViews} from "./native-world-view-binding.mjs";
 
 /**
@@ -53,7 +54,45 @@ export function mountNativeWorldConsole({controller,scene,root,solarSim,onError=
   const save=doc.createElement("button");
   save.type="submit";save.textContent="Apply native equipment settings";
   settings.append(save);
-  container.append(heading,status,advance,day,settings,exportButton,metering,table);
+  const hydraulic=doc.createElement("fieldset");
+  hydraulic.dataset.nativeHydraulicGroup="true";hydraulic.tabIndex=-1;
+  const legend=doc.createElement("legend");
+  legend.textContent="Live hydraulic components";
+  hydraulic.append(legend);
+  const hydraulicRows=new Map();
+  let hydraulicSignature="";
+  const renderHydraulic=snapshot=>{
+    const fields=hydraulicControls(snapshot);
+    const signature=JSON.stringify(fields.map(({id,key,type})=>[id,key,type]));
+    if(signature!==hydraulicSignature){
+      hydraulicSignature=signature;
+      hydraulic.replaceChildren(legend);hydraulicRows.clear();
+      for(const field of fields){
+        const row=doc.createElement("div"),label=doc.createElement("label");
+        label.textContent=field.type+" #"+field.id+" · "+field.label+" ";
+        const input=doc.createElement("input");
+        input.type="number";input.min=String(field.min);input.max=String(field.max);input.step="any";input.required=true;
+        input.dataset.nativeHydraulicId=field.id;input.dataset.nativeHydraulicField=field.key;
+        const apply=doc.createElement("button");apply.type="button";apply.textContent="Apply";
+        apply.addEventListener("click",()=>{
+          if(disposed)return;
+          try{
+            if(!input.value.trim()||!input.checkValidity())throw new RangeError("Invalid hydraulic input");
+            binding.editAsset(field.id,draft=>editHydraulicPart(draft,field.id,field.key,Number(input.value)));
+            status.textContent="Native hydraulic component updated";
+          }catch(error){status.textContent="Hydraulic setting rejected: "+error.message;onError(error);}
+        });
+        label.append(input);row.append(label,apply);hydraulic.append(row);
+        hydraulicRows.set(JSON.stringify([field.id,field.key]),input);
+      }
+    }
+    for(const field of fields){
+      const input=hydraulicRows.get(JSON.stringify([field.id,field.key]));
+      if(input)input.value=String(field.value);
+    }
+    hydraulic.hidden=fields.length===0;
+  };
+  container.append(heading,status,advance,day,settings,hydraulic,exportButton,metering,table);
   root.append(container);
   let disposed=false;
   let latestMinute=null;
@@ -75,6 +114,7 @@ export function mountNativeWorldConsole({controller,scene,root,solarSim,onError=
   const utilities={
     renderNativeWorld(snapshot,revision){
       latestMinute=snapshot.clockMinute;
+      renderHydraulic(snapshot);
       if(typeof controller.lastBatch==="function" && controller.lastBatch()===null){lastLedger=null;exportButton.disabled=true;metering.textContent="";}
       // A committed external edit must refresh the form even if it has focus;
       // otherwise applying another field could restore obsolete native settings.
