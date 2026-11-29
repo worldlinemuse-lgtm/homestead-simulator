@@ -7,7 +7,7 @@ import {FARM_PERIMETER,GARDEN_PLAN,gardenBounds,fenceToGardenClearance,
   FARM_WATER_SUPPLY_ROUTE,utilityFenceClearance} from "./plot-layout.mjs";
 import {seasonalSun} from "./seasonal-sun.mjs";
 import {nativeHydraulicPickPlan} from "./native-hydraulic-controls.mjs";
-import {solarPostMount} from "./visual-layout.mjs";
+import {solarPostMount,dragPlacementTarget,changedPlacement} from "./visual-layout.mjs";
 import {nativeCoopRoofPlacement,nativeCoopGableProfile} from "./coop-roof-geometry.mjs";
 
 /**
@@ -1509,9 +1509,19 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   select(water);select(tank);select(power);select(panels);
   const ray=new THREE.Raycaster(),pointerMap=new Map();
   let gestureMoved=false,pinchDistance=null;
+  const dragFeedback=(message)=>{const status=document.getElementById("editStatus");if(status)status.textContent=message;};
+  function cancelDrag(){
+    if(dragging?.moved){
+      const obj=editableObjects.get(dragging.id);
+      if(obj){obj.root.position.copy(dragging.originalPosition);obj.root.updateMatrixWorld(true);}
+    }
+    dragging=null;canvas.style.cursor="";
+  }
   canvas.addEventListener("pointerdown",e=>{
+    if(e.pointerType==="mouse"&&e.button!==0)return;
+    if(pointerMap.size===0)gestureMoved=false;
     pointerMap.set(e.pointerId,{x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY});
-    gestureMoved=false;canvas.setPointerCapture(e.pointerId);
+    canvas.setPointerCapture(e.pointerId);
     if(editorEnabled&&!pendingPlaceType&&pointerMap.size===1){
       const rect=canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(
@@ -1523,12 +1533,15 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         const id=root.userData.editorId;
         selectVisualObject(id);
         const floorHit=ray.intersectObject(terrainMesh,true)[0];
-        dragging={id,pointerId:e.pointerId,offsetX:root.position.x-(floorHit?.point.x??root.position.x),
-          offsetZ:root.position.z-(floorHit?.point.z??root.position.z),
-          start:visualLayout(),moved:false};
+        if(floorHit){
+          dragging={id,pointerId:e.pointerId,offsetX:root.position.x-floorHit.point.x,
+            offsetZ:root.position.z-floorHit.point.z,originalPosition:root.position.clone(),
+            start:visualLayout(),moved:false,blocked:false};
+          canvas.style.cursor="grab";
+        }
       }
     }
-    if(pointerMap.size===2){if(dragging?.moved)applyVisualLayout(dragging.start);dragging=null;const p=[...pointerMap.values()];
+    if(pointerMap.size>=2){gestureMoved=true;cancelDrag();const p=[...pointerMap.values()];
       pinchDistance=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)}
   });
   canvas.addEventListener("pointermove",e=>{
@@ -1547,10 +1560,15 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         // As in the original Water editor, the placement grid is 0.25 m.
         // Preserve the pointer grab offset, so the object does not jump.
         if(Math.hypot(p.x-p.x0,p.y-p.y0)>6){
-          const snap=v=>Math.round(v*4)/4;
-          const targetX=snap(hit.point.x+dragging.offsetX),
-                targetZ=snap(hit.point.z+dragging.offsetZ);
-          if(moveVisualObject(dragging.id,targetX,targetZ,false))dragging.moved=true;
+          const target=dragPlacementTarget(hit.point,{x:dragging.offsetX,z:dragging.offsetZ});
+          canvas.style.cursor="grabbing";
+          if(moveVisualObject(dragging.id,target.x,target.z,false)){
+            dragging.moved=true;dragging.blocked=false;
+            dragFeedback("Moving object · "+target.x.toFixed(2)+", "+target.z.toFixed(2)+" m");
+          }else{
+            dragging.blocked=true;canvas.style.cursor="not-allowed";
+            dragFeedback("Placement blocked · release to keep the last valid position");
+          }
         }
       }
       return;
@@ -1565,7 +1583,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         toEye.copy(toLook).add(offset);cameraFloor(toEye);
       }
       pinchDistance=d;
-    }else if(pointerMap.size===1){
+    }else if(pointerMap.size===1&&gestureMoved){
       const offset=toEye.clone().sub(toLook);
       const sph=new THREE.Spherical().setFromVector3(offset);
       sph.theta-=dx*.0048;sph.phi=THREE.MathUtils.clamp(sph.phi+dy*.0048,.24,1.43);
@@ -1574,13 +1592,16 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     }
   });
   canvas.addEventListener("pointerup",e=>{
+    if(!pointerMap.has(e.pointerId))return;
     pointerMap.delete(e.pointerId);
     if(pointerMap.size<2)pinchDistance=null;
     if(dragging&&dragging.pointerId===e.pointerId){
-      const changed=dragging.moved;
-      if(changed)registerUndo(dragging.start);
       const movedObject=editableObjects.get(dragging.id);
-      dragging=null;
+      const changed=dragging.moved&&movedObject&&changedPlacement(dragging.originalPosition,movedObject.root.position);
+      if(changed)registerUndo(dragging.start);
+      const blocked=dragging.blocked;
+      dragging=null;canvas.style.cursor="";
+      if(blocked&&!changed)dragFeedback("Move rejected · object remains in its original position");
       if(changed){
         onSelect(movedObject?.root.userData.kind||"farm",movedObject?.root.userData.label,{silentInspector:true});
         return;
@@ -1630,11 +1651,13 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       }
     }
   });
-  canvas.addEventListener("pointercancel",e=>{
-    pointerMap.delete(e.pointerId);pinchDistance=null;
-    if(dragging?.moved)applyVisualLayout(dragging.start);
-    dragging=null;
-  });
+  const cancelPointer=e=>{
+    if(!pointerMap.has(e.pointerId))return;
+    pointerMap.delete(e.pointerId);pinchDistance=null;gestureMoved=true;
+    if(dragging?.pointerId===e.pointerId)cancelDrag();
+  };
+  canvas.addEventListener("pointercancel",cancelPointer);
+  canvas.addEventListener("lostpointercapture",cancelPointer);
   canvas.addEventListener("wheel",e=>{
     e.preventDefault();trackedAnimalId=null;
     const delta=Math.exp(e.deltaY*.0011);
@@ -1770,7 +1793,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       obj.root.updateMatrixWorld(true);
       return false;
     }
-    if(record)registerUndo(before);
+    if(record&&changedPlacement(old,obj.root.position))registerUndo(before);
     return true;
   }
   function selectVisualObject(id){
@@ -1798,6 +1821,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   }
   // The original Water editor exits placement mode on Escape.
   document.addEventListener("keydown",e=>{
+    if(e.key==="Escape"&&dragging){cancelDrag();gestureMoved=true;dragFeedback("Move cancelled");}
     if(e.key==="Escape"&&pendingPlaceType){
       pendingPlaceType=null;
       const status=document.getElementById("editStatus");
@@ -1827,7 +1851,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       buildVisualProp(obj.root,prev);obj.type=prev;
       throw new RangeError("Replacement would collide with another object");
     }
-    undoHistory.push(before);
+    registerUndo(before);
     return selectVisualObject(selectedEditId);
   }
   function rotateVisualObject(delta){
@@ -1839,7 +1863,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(!insidePlacement(obj.root,selectedEditId)){
       obj.root.rotation.y=prior;throw new RangeError("Rotation violates spacing");
     }
-    undoHistory.push(before);
+    registerUndo(before);
     return selectVisualObject(selectedEditId);
   }
   function shiftVisualObject(dx,dz){
@@ -1848,7 +1872,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     const before=visualLayout();
     if(!moveVisualObject(selectedEditId,obj.root.position.x+dx,
        obj.root.position.z+dz,false))throw new RangeError("Move blocked by terrain, enclosure or building");
-    undoHistory.push(before);
+    registerUndo(before);
     return selectVisualObject(selectedEditId);
   }
   function removeVisualObject(){
@@ -1883,7 +1907,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   const visualEditor=Object.freeze({
     setEditMode(on){
       editorEnabled=Boolean(on);
-      if(!editorEnabled)pendingPlaceType=null;
+      if(!editorEnabled){pendingPlaceType=null;cancelDrag();gestureMoved=true;}
       return editorEnabled;
     },
     list:()=>[...editableObjects].map(([id,e])=>({id,label:e.root.userData.label,

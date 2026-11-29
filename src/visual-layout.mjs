@@ -18,3 +18,16 @@ export function solarPostMount(zRelativeM,terrainRelativeM){
 /** Decorative rabbit-hutch roof overhang on either side of the actual cage. */
 export const RABBIT_HUTCH_ROOF=Object.freeze({cageWidthM:7.45,roofWidthM:7.65,
  cageDepthM:3.05,roofDepthM:3.27,heightM:3.43});
+
+/** Snap the ground-relative grab offset, not the object's center to the pointer. */
+export function dragPlacementTarget(point,offset,step=.25){
+ if(!Number.isFinite(step)||step<=0||!point||!offset||
+    ![point.x,point.z,offset.x,offset.z].every(Number.isFinite))
+   throw new RangeError("Invalid drag coordinates");
+ const snap=n=>Math.round(n/step)*step;
+ return {x:snap(point.x+offset.x),z:snap(point.z+offset.z)};
+}
+export function changedPlacement(start,end){
+ return Math.abs(start.x-end.x)>1e-7||Math.abs(start.z-end.z)>1e-7||
+        Math.abs((start.angle??0)-(end.angle??0))>1e-7;
+}
