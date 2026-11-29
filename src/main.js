@@ -998,7 +998,9 @@ try{scene=makeScene($("world"),(kind,label,options={})=>{
      else {
        const field=selectedWaterRole==="ro"?"drain":"psi";
        const candidates=[...nativeRoot.querySelectorAll("[data-native-hydraulic-field]")].filter(input=>input.dataset.nativeHydraulicField===field);
-       if(candidates.length===1)candidates[0].focus({preventScroll:true});
+       const exact=options.nativeHydraulicId===undefined?null:candidates.find(input=>input.dataset.nativeHydraulicId===options.nativeHydraulicId);
+       if(exact)exact.focus({preventScroll:true});
+       else if(options.nativeHydraulicId===undefined&&candidates.length===1)candidates[0].focus({preventScroll:true});
        else nativeRoot.querySelector("[data-native-hydraulic-group]")?.focus({preventScroll:true});
      }
      return;

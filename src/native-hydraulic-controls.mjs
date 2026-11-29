@@ -18,3 +18,11 @@ export function editHydraulicPart(draft,id,key,value){
   draft.water.parts.find(p=>String(p.id)===id).params[key]=value;
   return draft;
 }
+
+/** Stable source identities for selectable live Water components; no inferred topology. */
+export function nativeHydraulicPickPlan(parts){
+  const fields=hydraulicControls({water:{parts}});
+  return fields.map(({id,type,key})=>({id,type,key,
+    label:type==="pump_sky"?"Water pressure pump":"Reverse-osmosis treatment stage"}))
+    .sort((a,b)=>a.type.localeCompare(b.type)||a.id.localeCompare(b.id));
+}
