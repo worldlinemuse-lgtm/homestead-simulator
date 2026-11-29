@@ -22,10 +22,14 @@ export const ORIGINAL_WATER_ENGINE_BLOB = "e3e516aa462272d83442acc7904e5592eeb9f
  * @param {number} options.pumpPressurePsi
  * @param {string} [options.pumpId] - exact model part ID; defaults to first pump_sky
  */
-export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId} = {}) {
+export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId, pumps} = {}) {
   if (!core || typeof core.cloneWorld !== "function" || typeof core.step !== "function")
     throw new TypeError("Original Water cloneWorld/step engine required");
-  validate("pumpPressurePsi", pumpPressurePsi);
+  if (!pumps) validate("pumpPressurePsi", pumpPressurePsi);
+  if (pumps) {
+    if (!Array.isArray(pumps) || new Set(pumps.map(p=>p.id)).size !== pumps.length) throw new TypeError("Invalid pump list");
+    for (const p of pumps) { validate("pump pressure",p.psi); if(typeof p.id!=="string" || !p.id) throw new TypeError("Invalid pump ID"); }
+  }
   if (pumpId !== undefined && (typeof pumpId !== "string" || !pumpId))
     throw new TypeError("Invalid Water pump ID");
 
@@ -39,19 +43,18 @@ export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId} = 
     if (!world || world === state || !Array.isArray(world.parts))
       throw new Error("Original Water engine did not isolate state");
     const before = validate("cumulative native water production", world.produced);
-    const pump = world.parts.find(p => pumpId ? String(p.id) === pumpId : p.type === "pump_sky");
-    // Never silently route power to a missing or non-pump component. This
-    // also protects zero-load hours, when a broken 3D-to-source identity would
-    // otherwise go unnoticed until the pump was enabled.
-    if (!pump || pump.type !== "pump_sky")
-      throw new Error("Original Water pump identity missing or not a pump_sky");
-    const pumpEnabled = !!pump && requestedWh > 0 &&
-      deliveredWh + EPS >= requestedWh && pumpPressurePsi > 0;
-    if (pump) {
-      if (!pump.params || typeof pump.params !== "object")
-        throw new TypeError("Invalid native Water pump settings");
-      pump.params.psi = pumpEnabled ? pumpPressurePsi : 0;
-    }
+    const configured = pumps ?? [{id:pumpId ?? String(world.parts.find(p=>p.type==="pump_sky")?.id),psi:pumpPressurePsi}];
+    const active = configured.map(config=>{
+      const part=world.parts.find(p=>String(p.id)===config.id);
+      if(!part || part.type!=="pump_sky" || !part.params) throw new Error("Original Water pump identity missing or not a pump_sky");
+      return {part,psi:config.psi};
+    });
+    const powered=requestedWh>0 && deliveredWh+EPS>=requestedWh;
+    const pumpEnabled=powered && active.some(p=>p.psi>0);
+    for(const p of active) p.part.params.psi=powered?p.psi:0;
+    // Unmetered pumps must never generate pressure.
+    const excluded=world.parts.filter(p=>p.type==="pump_sky"&&!active.some(a=>a.part===p)).map(part=>({part,psi:part.params.psi}));
+    for(const p of excluded) p.part.params.psi=0;
     // Advance exactly one native minute using its own bounded hydraulic
     // timesteps. The solver can shorten a step to avoid emptying/overfilling.
     let elapsed = 0, iterations = 0;
@@ -66,7 +69,7 @@ export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId} = 
     }
     // Brownout pressure suppression is temporary, not an operator setting.
     // Keep the configured PSI for the next minute after a power interruption.
-    if (pump) pump.params.psi = pumpPressurePsi;
+    for(const p of [...active,...excluded]) p.part.params.psi=p.psi;
     const produced = validate("cumulative native water production", world.produced);
     if (produced + EPS < before)
       throw new RangeError("Original Water production moved backwards");
