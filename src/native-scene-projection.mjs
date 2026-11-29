@@ -146,6 +146,7 @@ export function projectNativeSceneSnapshot({world,legacy,farmCore,solarSim,lastB
     nativeOriginal:true,nativeMeter,
     nativeSolarSoc:soc,nativeSolarConfig:clone(world.solar.cfg),
     batteryInventoryEdits:clone(world.batteryInventoryEdits||[]),
+    nativeWaterParts:clone(world.water.parts),
     clock,config,farm,farmEquipment:equipment,
     batteryWh:visualBatteryWh,waterStoredL:world.storedWaterL,last
   };
