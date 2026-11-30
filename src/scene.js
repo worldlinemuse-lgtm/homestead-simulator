@@ -272,7 +272,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   };
   function group(kind,label,x,z){const o=new THREE.Group();o.position.copy(at(x,z));o.userData={kind,label};scene.add(o);return o}
   const selectable=[];
-  function select(g){g.traverse(o=>{if(o.isMesh)selectable.push(o)});return g}
+  function select(g){g.traverse(o=>{if(o.isMesh&&!selectable.includes(o))selectable.push(o)});return g}
   // Continuous, softly undulating and naturally mottled terrain.
   let terrainMesh=null;
   {
@@ -1689,6 +1689,24 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   let editorEnabled=true,selectedEditId="garden",serial=0,dragging=null,
       pendingPlaceType=null;
   const undoHistory=[],redoHistory=[];
+  // A visible, non-pickable outline identifies the exact group being edited.
+  const selectionOutline=new THREE.Box3Helper(new THREE.Box3(),0x63d9ff);
+  selectionOutline.material.depthTest=false;selectionOutline.material.transparent=true;
+  selectionOutline.material.opacity=.9;selectionOutline.renderOrder=1000;
+  selectionOutline.visible=false;scene.add(selectionOutline);
+  let outlineSignature="",outlineRoot=null;
+  function updateSelectionOutline(){
+    const root=editableObjects.get(selectedEditId)?.root;
+    selectionOutline.visible=Boolean(editorEnabled&&root);
+    if(!selectionOutline.visible)return;
+    const signature=[root.position.x,root.position.y,root.position.z,root.rotation.y,root.children.length].join("|");
+    if(root!==outlineRoot||signature!==outlineSignature){
+      root.updateWorldMatrix(true,true);
+      selectionOutline.box.setFromObject(root);
+      outlineRoot=root;outlineSignature=signature;
+    }
+    selectionOutline.material.color.setHex(dragging?.blocked?0xff846b:dragging?.moved?0x72ef9d:0x63d9ff);
+  }
   const PROP_TYPES=Object.freeze(["planter","compost","fruit-tree","barrel"]);
   function removeSelectable(group){
     group.traverse(o=>{if(o.isMesh){
@@ -1830,15 +1848,16 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   });
   function addVisualObject(type){
     if(!PROP_TYPES.includes(type))throw new RangeError("Invalid object replacement type");
-    registerUndo();
+    const before=visualLayout();
     const id="prop-"+(++serial);
     const x=7+(serial%4)*3.5,z=25+Math.floor(serial/4)*3;
     const root=freshVisualProp(type,id,x,z);
     if(!insidePlacement(root,id)){
       removeSelectable(root);scene.remove(root);editableObjects.delete(id);
-      undoHistory.pop();throw new RangeError("No free space at the proposed placement");
+      root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
+      throw new RangeError("No free space at the proposed placement");
     }
-    return selectVisualObject(id);
+    registerUndo(before);return selectVisualObject(id);
   }
   function swapVisualObject(type){
     if(!PROP_TYPES.includes(type))throw new RangeError("Invalid replacement");
@@ -1846,7 +1865,8 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(!obj||obj.locked)throw new RangeError("Native equipment cannot be replaced by a decorative prop");
     const before=visualLayout();
     const prev=obj.type;
-    buildVisualProp(obj.root,type);obj.type=type;
+    if(prev===type)return selectVisualObject(selectedEditId);
+    buildVisualProp(obj.root,type);obj.type=type;outlineSignature="";
     if(!insidePlacement(obj.root,selectedEditId)){
       buildVisualProp(obj.root,prev);obj.type=prev;
       throw new RangeError("Replacement would collide with another object");
@@ -1858,6 +1878,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(!Number.isFinite(delta))throw new RangeError("Invalid rotation");
     const obj=editableObjects.get(selectedEditId);
     if(!obj)throw new RangeError("No object selected");
+    if(Math.abs(delta% (2*Math.PI))<1e-7)return selectVisualObject(selectedEditId);
     const before=visualLayout(),prior=obj.root.rotation.y;
     obj.root.rotation.y+=delta;
     if(!insidePlacement(obj.root,selectedEditId)){
@@ -1869,16 +1890,17 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   function shiftVisualObject(dx,dz){
     const obj=editableObjects.get(selectedEditId);
     if(!obj)throw new RangeError("No object selected");
-    const before=visualLayout();
+    const before=visualLayout(),old=obj.root.position.clone();
     if(!moveVisualObject(selectedEditId,obj.root.position.x+dx,
        obj.root.position.z+dz,false))throw new RangeError("Move blocked by terrain, enclosure or building");
-    registerUndo(before);
+    if(changedPlacement(old,obj.root.position))registerUndo(before);
     return selectVisualObject(selectedEditId);
   }
   function removeVisualObject(){
     const obj=editableObjects.get(selectedEditId);
     if(!obj||obj.locked)throw new RangeError("Cannot remove original engine equipment");
     registerUndo();removeSelectable(obj.root);scene.remove(obj.root);
+    obj.root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
     editableObjects.delete(selectedEditId);
     selectedEditId="garden";
     return selectVisualObject("garden");
@@ -1936,6 +1958,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     },
     status:()=>({enabled:editorEnabled,selectedId:selectedEditId,
       pendingPlaceType,undoCount:undoHistory.length,redoCount:redoHistory.length,
+      selectionOutlineVisible:selectionOutline.visible,
       props:[...editableObjects.values()].filter(e=>!e.site&&e.type!=="garden").length})
   });
   const observer=new ResizeObserver(()=>{
@@ -2225,7 +2248,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       ring.material.opacity=.23*(1-u);
     }
     if(playing&&m.creek.map)m.creek.map.offset.y=(m.creek.map.offset.y+dt*.012)%1;
-    renderer.render(scene,camera);
+    updateSelectionOutline();renderer.render(scene,camera);
   }
 
   function facadeProbe(parent,front,solidX,solidY){
