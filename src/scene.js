@@ -1,3 +1,4 @@
+import {validateLayout} from "./visual-layout-storage.mjs";
 import * as THREE from "three";
 import {nativeFarmWorldPoses,nativeFarmComponentFootprint,FEET_TO_METRES} from "./upstream/farm-world/pose-adapter.mjs";
 import {frameDeltaSeconds,smoothAlpha,gaitPose,chickenFootPhase,chickenSwingLift,
@@ -2028,6 +2029,26 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     remove:removeVisualObject,undo:undoVisualEdit,redo:redoVisualEdit,reset:resetVisualLayout,
     moveTo:moveSelectedTo,
     layout:visualLayout,
+    restore(payload){
+      const next=validateLayout(payload,[...siteRoots.keys()],PROP_TYPES);
+      const before=visualLayout(),previousSelection=selectedEditId,previousSerial=serial;
+      if(JSON.stringify(next)===JSON.stringify(before))return selectVisualObject(selectedEditId);
+      try{
+        applyVisualLayout(next);
+        for(const [id,entry] of editableObjects){
+          const old=id==="garden"?before.garden:before.sites[id]||before.props.find(p=>p.id===id);
+          const root=entry.root;
+          if(old&&old.x===root.position.x&&old.z===root.position.z&&old.angle===root.rotation.y&&(!old.type||old.type===entry.type))continue;
+          if(!insidePlacement(root,id))throw new RangeError("Saved layout overlaps terrain or equipment: "+id);
+        }
+        serial=Math.max(previousSerial,...next.props.map(p=>Number(p.id.slice(5))));
+        refreshUtilityRoutes();
+      }catch(error){
+        applyVisualLayout(before);selectedEditId=previousSelection;serial=previousSerial;refreshUtilityRoutes();throw error;
+      }
+      registerUndo(before);
+      return selectVisualObject(selectedEditId);
+    },
     project:id=>{
       const entry=editableObjects.get(id);
       if(!entry)throw new RangeError("Unknown site object");
