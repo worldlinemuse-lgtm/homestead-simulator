@@ -1509,7 +1509,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   // Previously only newly edited visual props were registered as selectable.
   select(water);select(tank);select(power);select(panels);
   const ray=new THREE.Raycaster(),pointerMap=new Map();
-  let gestureMoved=false,pinchDistance=null;
+  let gestureMoved=false,pinchDistance=null,pinchCenter=null;
   const dragFeedback=(message)=>{const status=document.getElementById("editStatus");if(status)status.textContent=message;};
   function cancelDrag(){
     if(dragging?.moved){
@@ -1517,6 +1517,13 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       if(obj){obj.root.position.copy(dragging.originalPosition);obj.root.updateMatrixWorld(true);}
     }
     dragging=null;canvas.style.cursor="";
+  }
+  function panCamera(dx,dy){
+    const forward=toLook.clone().sub(toEye);forward.y=0;forward.normalize();
+    const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0));
+    const scale=2*toEye.distanceTo(toLook)*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))/Math.max(1,canvas.clientHeight);
+    const shift=right.multiplyScalar(-dx*scale).addScaledVector(forward,dy*scale);
+    toLook.add(shift);toEye.add(shift);cameraFloor(toEye);
   }
   canvas.addEventListener("pointerdown",e=>{
     if(e.pointerType==="mouse"&&e.button!==0&&e.button!==1&&e.button!==2)return;
@@ -1543,7 +1550,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       }
     }
     if(pointerMap.size>=2){gestureMoved=true;cancelDrag();const p=[...pointerMap.values()];
-      pinchDistance=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)}
+      pinchDistance=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);pinchCenter={x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2};}
   });
   canvas.addEventListener("pointermove",e=>{
     const p=pointerMap.get(e.pointerId);if(!p)return;
@@ -1583,14 +1590,12 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         offset.clampLength(view==="farm"?2.8:8,155);
         toEye.copy(toLook).add(offset);cameraFloor(toEye);
       }
-      pinchDistance=d;
+      const center={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};
+      if(pinchCenter)panCamera(center.x-pinchCenter.x,center.y-pinchCenter.y);
+      pinchCenter=center;pinchDistance=d;
     }else if(pointerMap.size===1&&gestureMoved){
       if(p.pan){
-        const forward=toLook.clone().sub(toEye);forward.y=0;forward.normalize();
-        const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0));
-        const scale=2*toEye.distanceTo(toLook)*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))/Math.max(1,canvas.clientHeight);
-        const shift=right.multiplyScalar(-dx*scale).addScaledVector(forward,dy*scale);
-        toLook.add(shift);toEye.add(shift);cameraFloor(toEye);return;
+        panCamera(dx,dy);return;
       }
       const offset=toEye.clone().sub(toLook);
       const sph=new THREE.Spherical().setFromVector3(offset);
@@ -1603,7 +1608,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(!pointerMap.has(e.pointerId))return;
     const wasPan=pointerMap.get(e.pointerId).pan;
     pointerMap.delete(e.pointerId);
-    if(pointerMap.size<2)pinchDistance=null;
+    if(pointerMap.size<2){pinchDistance=null;pinchCenter=null;}
     if(wasPan)return;
     if(dragging&&dragging.pointerId===e.pointerId){
       const movedObject=editableObjects.get(dragging.id);
@@ -1663,7 +1668,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   });
   const cancelPointer=e=>{
     if(!pointerMap.has(e.pointerId))return;
-    pointerMap.delete(e.pointerId);pinchDistance=null;gestureMoved=true;
+    pointerMap.delete(e.pointerId);pinchDistance=null;pinchCenter=null;gestureMoved=true;
     if(dragging?.pointerId===e.pointerId)cancelDrag();
   };
   canvas.addEventListener("pointercancel",cancelPointer);
