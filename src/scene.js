@@ -1,3 +1,4 @@
+import {validateLayoutEnvelope} from "./visual-layout-persistence.mjs";
 import * as THREE from "three";
 import {nativeFarmWorldPoses,nativeFarmComponentFootprint,FEET_TO_METRES} from "./upstream/farm-world/pose-adapter.mjs";
 import {frameDeltaSeconds,smoothAlpha,gaitPose,chickenFootPhase,chickenSwingLift,
@@ -1968,6 +1969,25 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     remove:removeVisualObject,undo:undoVisualEdit,redo:redoVisualEdit,reset:resetVisualLayout,
     moveTo:(x,z)=>{if(!moveVisualObject(selectedEditId,x,z))throw new RangeError('Placement blocked');return selectVisualObject(selectedEditId);},
     layout:visualLayout,
+    restoreLayout(envelope){
+      if(dragging||pendingPlaceType)throw new Error("Finish the current placement first");
+      const next=validateLayoutEnvelope(envelope,[...siteRoots.keys()],PROP_TYPES);
+      const before=visualLayout(),priorSelection=selectedEditId,priorSerial=serial;
+      try{
+        applyVisualLayout(next);
+        for(const [id,entry] of editableObjects){
+          const previous=id==="garden"?before.garden:before.sites[id];
+          const unchanged=previous&&previous.x===entry.root.position.x&&previous.z===entry.root.position.z&&previous.angle===entry.root.rotation.y;
+          if(!unchanged&&!insidePlacement(entry.root,id))throw new RangeError("Invalid placement: "+id);
+        }
+        serial=Math.max(serial,...next.props.map(p=>Number(p.id.slice(5))),0);
+        registerUndo(before);outlineSignature="";
+        return true;
+      }catch(error){
+        applyVisualLayout(before);selectedEditId=priorSelection;serial=priorSerial;outlineSignature="";
+        throw error;
+      }
+    },
     project:id=>{
       const entry=editableObjects.get(id);
       if(!entry)throw new RangeError("Unknown site object");
