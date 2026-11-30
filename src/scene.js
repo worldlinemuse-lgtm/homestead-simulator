@@ -260,7 +260,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   function groundEditableRoot(root,x,z){
     root.position.copy(at(x,z));
     const support=foundationByRoot.get(root);
-    if(!support)return;
+    if(!support){if(root===panels)refitSolarSupports();return;}
     const {pad,w,d,clearance,embed,round,record,initialHeight}=support;
     const c=Math.abs(Math.cos(root.rotation.y)),s=Math.abs(Math.sin(root.rotation.y));
     const bounds=footprintBounds(x,z,round?w:w*c+d*s,round?d:w*s+d*c);
@@ -268,6 +268,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     root.position.y=top;pad.scale.y=height/initialHeight;pad.position.y=-height/2;
     Object.assign(record,{top,bottom,minTerrain:bounds.min,maxTerrain:bounds.max,minimumEmbedM:bounds.min-bottom});
     root.updateMatrixWorld(true);
+    if(root===panels)refitSolarSupports();
   }
   function mesh(geo,material,x=0,y=0,z=0,cast=true){
     const v=new THREE.Mesh(geo,material);v.position.set(x,y,z);v.castShadow=cast;v.receiveShadow=true;return v;
@@ -598,14 +599,31 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       const leg=cyl(.11,.14,support.lengthM,m.steel,dx,support.centerM,dz,8);
       mount.add(leg);
       solarSupportProof.push(support);
-      solarSupportMeshes.push({leg,rack});
+      const supportIndex=solarSupportProof.length-1;
       // Each small pad reaches below the same triangulated heightfield.
       const footTop=.23,footBottom=Math.min(-.08,floor-.24);
-      mount.add(cyl(.13,.16,footTop-footBottom,m.concrete,dx,(footTop+footBottom)/2,dz,9));
+      const foot=cyl(.13,.16,footTop-footBottom,m.concrete,dx,(footTop+footBottom)/2,dz,9);
+      mount.add(foot);
+      solarSupportMeshes.push({leg,rack,foot,mount,dx,dz,supportIndex,legHeight:support.lengthM,footHeight:footTop-footBottom});
     }
     panels.add(mount);
   }
   for(let i=0;i<4;i++)panel((i%2?3.5:-3.5),Math.floor(i/2)*5.8-3);
+  // Refit each rack support to the actual terrain after layout translation or rotation.
+  function refitSolarSupports(){
+    panels.updateWorldMatrix(true,true);
+    for(const item of solarSupportMeshes){
+      const {leg,foot,mount,dx,dz,supportIndex,legHeight,footHeight}=item;
+      const p=mount.localToWorld(new THREE.Vector3(dx,0,dz));
+      const floor=terrainY(p.x,p.z)-p.y;
+      const support=solarPostMount(dz,floor);
+      leg.scale.y=support.lengthM/legHeight;leg.position.y=support.centerM;
+      const top=.23,bottom=Math.min(-.08,floor-.24);
+      foot.scale.y=(top-bottom)/footHeight;foot.position.y=(top+bottom)/2;
+      solarSupportProof[supportIndex]=support;
+    }
+    panels.updateWorldMatrix(true,true);
+  }
   // Solar cable and AC feeders — low-profile conceptual routes, not wiring guidance.
   const routeMeshes=new Map();
   function route(nodes,material,r=.095){
