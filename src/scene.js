@@ -7,7 +7,7 @@ import {FARM_PERIMETER,GARDEN_PLAN,gardenBounds,fenceToGardenClearance,
   FARM_WATER_SUPPLY_ROUTE,utilityFenceClearance} from "./plot-layout.mjs";
 import {seasonalSun} from "./seasonal-sun.mjs";
 import {nativeHydraulicPickPlan} from "./native-hydraulic-controls.mjs";
-import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite,placementSweep} from "./visual-layout.mjs";
+import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite,placementSweep,relocateRouteSamples} from "./visual-layout.mjs";
 import {nativeCoopRoofPlacement,nativeCoopGableProfile} from "./coop-roof-geometry.mjs";
 
 /**
@@ -1749,7 +1749,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   const routedEndpoints=[[pvCable,panels,power],[pumpCable,power,water],[homeCable,power,homestead],[farmCable,power,barn],[intakeLine,null,water],[filterLine,water,water],[fillLine,water,tank],[supplyLine,tank,trough]].map(([curve,start,end])=>{
     const original=routeMeshes.get(curve).points;
     const anchor=(root,p)=>root?root.worldToLocal(p.clone()):p.clone();
-    return {curve,start,end,a:anchor(start,original[0]),b:anchor(end,original.at(-1)),signature:null};
+    return {curve,start,end,a:anchor(start,original[0]),b:anchor(end,original.at(-1)),samples:curve.getPoints(Math.max(48,Math.ceil(curve.getLength()*2))),signature:null};
   });
   function refreshUtilityRoutes(){
     for(const entry of routedEndpoints){
@@ -1759,20 +1759,13 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       entry.signature=signature;
       const route=routeMeshes.get(curve),original=route.points;
       const first=start?start.localToWorld(a.clone()):a.clone(),last=end?end.localToWorld(b.clone()):b.clone();
-      const da=first.clone().sub(original[0]),db=last.clone().sub(original.at(-1));
-      // Preserve terrain-relative clearance (including buried gate segments) at
-      // intermediate waypoints; endpoints remain exact equipment-local anchors.
-      curve.points=original.map((p,i)=>{
-        if(i===0)return first.clone();
-        if(i===original.length-1)return last.clone();
-        const t=i/(original.length-1);
-        const next=p.clone().addScaledVector(da,1-t).addScaledVector(db,t);
-        next.y=terrainY(next.x,next.z)+(p.y-terrainY(p.x,p.z));
-        return next;
-      });
+      // Retain the original curve until equipment actually moves. Sample the
+      // full clearance profile, not just sparse control points, on relocation.
+      const unchanged=first.distanceToSquared(original[0])<1e-12&&last.distanceToSquared(original.at(-1))<1e-12;
+      curve.points=unchanged?original.map(p=>p.clone()):relocateRouteSamples(entry.samples,first,last,terrainY).map(p=>new THREE.Vector3(p.x,p.y,p.z));
       curve.updateArcLengths();
-      route.mesh.geometry.dispose();route.mesh.geometry=new THREE.TubeGeometry(curve,48,route.r,7,false);
-      for(const flow of flows)if(flow.curve===curve){flow.sheath.geometry.dispose();flow.sheath.geometry=new THREE.TubeGeometry(curve,56,["pv","pumpPower","buildingPower"].includes(flow.kind)?.119:.177,8,false);}
+      route.mesh.geometry.dispose();route.mesh.geometry=new THREE.TubeGeometry(curve,Math.max(48,curve.points.length*2),route.r,7,false);
+      for(const flow of flows)if(flow.curve===curve){flow.sheath.geometry.dispose();flow.sheath.geometry=new THREE.TubeGeometry(curve,Math.max(56,curve.points.length*2),["pv","pumpPower","buildingPower"].includes(flow.kind)?.119:.177,8,false);}
     }
   }
   // A visible, non-pickable outline identifies the exact group being edited.
