@@ -503,6 +503,15 @@ $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("ob
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
+const layoutStorageKey="homestead.visual-layout.v1";
+for(const [label,action] of [
+ ["Save layout",()=>{localStorage.setItem(layoutStorageKey,JSON.stringify({schema:1,layout:scene.editor.layout()}));editMessage("Layout saved on this device");}],
+ ["Load saved layout",()=>{const raw=localStorage.getItem(layoutStorageKey);if(!raw)throw new Error("No saved layout");if(raw.length>250000)throw new Error("Saved layout exceeds size limit");scene.editor.restoreLayout(JSON.parse(raw));refreshObjectEditor();redraw(activeSnapshot());editMessage("Saved layout restored");}]
+]){
+ const button=document.createElement("button");button.type="button";button.textContent=label;
+ button.addEventListener("click",()=>{try{action()}catch(error){editMessage(error.message,true)}});
+ $("objectRedo").parentElement.append(button);
+}
 $("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
