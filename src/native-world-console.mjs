@@ -83,6 +83,7 @@ export function mountNativeWorldConsole({controller,scene,root,solarSim,onError=
     input.type="number";input.min="0";input.step="any";input.required=true;
     if(Object.hasOwn(SOLAR_FIELDS,key)){input.min=String(SOLAR_FIELDS[key][0]);input.max=String(SOLAR_FIELDS[key][1]);input.step="1";}
     if(key==="bpar"&&solarSim?.BATT)input.max=String(solarSim.BATT.maxPar);
+    input.inputMode=Object.hasOwn(SOLAR_FIELDS,key)?"numeric":"decimal";
     input.name=key;label.append(input);settings.append(label);
     inputs.set(key,input);
   }
@@ -107,6 +108,7 @@ export function mountNativeWorldConsole({controller,scene,root,solarSim,onError=
         label.textContent=field.type+" #"+field.id+" · "+field.label+" ";
         const input=doc.createElement("input");
         input.type="number";input.min=String(field.min);input.max=String(field.max);input.step="any";input.required=true;
+        input.inputMode="decimal";
         input.dataset.nativeHydraulicId=field.id;input.dataset.nativeHydraulicField=field.key;
         const apply=doc.createElement("button");apply.type="button";apply.textContent="Apply";
         apply.addEventListener("click",()=>{
@@ -213,7 +215,7 @@ export function mountNativeWorldConsole({controller,scene,root,solarSim,onError=
       const values={};
       for(const [key,input] of inputs){
         const value=Number(input.value);
-        if(input.value.trim()===""||!Number.isFinite(value)||value<0)
+        if(input.value.trim()===""||!Number.isFinite(value)||!input.checkValidity())
           throw new RangeError("Invalid native equipment setting: "+key);
         values[key]=value;
       }
