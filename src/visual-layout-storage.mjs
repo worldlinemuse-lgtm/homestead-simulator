@@ -16,6 +16,12 @@ export function loadLayout(storage){
  if(raw===null)throw new Error("No saved layout");
  if(raw.length>100000)throw new RangeError("Saved layout too large");
  const data=JSON.parse(raw);
- if(data?.version!==1||!Object.hasOwn(data,"layout"))throw new RangeError("Unsupported layout version");
+ if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).sort().join(",")!=="layout,version"||data.version!==1)throw new RangeError("Unsupported layout version");
  return data.layout;
+}
+
+export function absoluteRotationDelta(current,degrees){
+ if(!Number.isFinite(current)||!Number.isFinite(degrees)||degrees<0||degrees>360)throw new RangeError("Orientation must be 0–360 degrees");
+ const turn=2*Math.PI,target=degrees*Math.PI/180;
+ return ((target-current+Math.PI)%turn+turn)%turn-Math.PI;
 }

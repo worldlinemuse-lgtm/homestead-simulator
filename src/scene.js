@@ -1,4 +1,4 @@
-import {validateLayout} from "./visual-layout-storage.mjs";
+import {validateLayout,absoluteRotationDelta} from "./visual-layout-storage.mjs";
 import * as THREE from "three";
 import {nativeFarmWorldPoses,nativeFarmComponentFootprint,FEET_TO_METRES} from "./upstream/farm-world/pose-adapter.mjs";
 import {frameDeltaSeconds,smoothAlpha,gaitPose,chickenFootPhase,chickenSwingLift,
@@ -2046,7 +2046,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       x:e.root.position.x,z:e.root.position.z,angle:e.root.rotation.y})),
     selected:()=>selectVisualObject(selectedEditId),
     select:selectVisualObject,add:addVisualObject,beginPlace:beginPlaceVisualObject,
-    swap:swapVisualObject,move:shiftVisualObject,rotate:rotateVisualObject,
+    swap:swapVisualObject,move:shiftVisualObject,rotate:rotateVisualObject,rotateTo:degrees=>rotateVisualObject(absoluteRotationDelta(editableObjects.get(selectedEditId).root.rotation.y,degrees)),
     remove:removeVisualObject,undo:undoVisualEdit,redo:redoVisualEdit,reset:resetVisualLayout,
     moveTo:moveSelectedTo,
     layout:visualLayout,restoreLayout:restoreSavedLayout,

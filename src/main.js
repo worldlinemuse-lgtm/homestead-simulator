@@ -53,7 +53,7 @@ function refreshObjectEditor(){
  $("objectSwap").disabled=current.locked;
  $("objectUndo").disabled=!scene.editor.status().undoCount;
  $("objectRedo").disabled=!scene.editor.status().redoCount;
- for(const [id,value] of [["objectX",current.x],["objectZ",current.z]])if(document.activeElement!==$(id))$(id).value=String(Math.round(value*100)/100);
+ for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectOrientation",((current.angle*180/Math.PI)%360+360)%360]])if(document.activeElement!==$(id))$(id).value=String(Math.round(value*100)/100);
 }
 function editMessage(message,error=false){
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
@@ -519,6 +519,10 @@ for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);}));
 }
+$("objectSetOrientation").addEventListener("click",()=>runEdit(()=>{
+ const field=$("objectOrientation");if(!field.value.trim())throw new RangeError("Enter an orientation");
+ return scene.editor.rotateTo(Number(field.value));
+}));
 for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{
    const field=$("objectAngleStep"),degrees=Number(field.value);
