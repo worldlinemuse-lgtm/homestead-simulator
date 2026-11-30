@@ -593,9 +593,10 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   }
   for(let i=0;i<4;i++)panel((i%2?3.5:-3.5),Math.floor(i/2)*5.8-3);
   // Solar cable and AC feeders — low-profile conceptual routes, not wiring guidance.
+  const routeMeshes=new Map();
   function route(nodes,material,r=.095){
     const curve=new THREE.CatmullRomCurve3(nodes.map(([x,z,h])=>at(x,z,h??.24)),false,"centripetal",.35);
-    const o=mesh(new THREE.TubeGeometry(curve,48,r,7,false),material,0,0,0,false);o.castShadow=false;scene.add(o);return curve;
+    const o=mesh(new THREE.TubeGeometry(curve,48,r,7,false),material,0,0,0,false);o.castShadow=false;scene.add(o);routeMeshes.set(curve,{mesh:o,r,points:curve.points.map(p=>p.clone())});return curve;
   }
   const pvCable=route([[-35,-9,.23],[-31,-6,.23],[-26,-6,.23],[-22,-4,.55],[-20,-4,1.5]],m.electric,.09);
   const pumpCable=route([[-16,-4,.45],[-12,-9,.24],[-9,-18,.24],[-8,-25,1.0]],m.electric,.09);
@@ -1689,6 +1690,27 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   let editorEnabled=true,selectedEditId="garden",serial=0,dragging=null,
       pendingPlaceType=null;
   const undoHistory=[],redoHistory=[];
+  // Keep conceptual utility endpoints attached to moved equipment, including rotation.
+  const routedEndpoints=[[pvCable,panels,power],[pumpCable,power,water],[homeCable,power,homestead],[farmCable,power,barn],[intakeLine,null,water],[filterLine,water,water],[fillLine,water,tank],[supplyLine,tank,trough]].map(([curve,start,end])=>{
+    const original=routeMeshes.get(curve).points;
+    const anchor=(root,p)=>root?root.worldToLocal(p.clone()):p.clone();
+    return {curve,start,end,a:anchor(start,original[0]),b:anchor(end,original.at(-1)),signature:null};
+  });
+  function refreshUtilityRoutes(){
+    for(const entry of routedEndpoints){
+      const {curve,start,end,a,b}=entry;
+      const signature=[start,end].map(root=>root?[root.position.x,root.position.y,root.position.z,root.rotation.y].join(","):"fixed").join("|");
+      if(entry.signature===signature)continue;
+      entry.signature=signature;
+      const route=routeMeshes.get(curve),original=route.points;
+      const first=start?start.localToWorld(a.clone()):a.clone(),last=end?end.localToWorld(b.clone()):b.clone();
+      const da=first.clone().sub(original[0]),db=last.clone().sub(original.at(-1));
+      curve.points=original.map((p,i)=>{const t=i/(original.length-1);return p.clone().addScaledVector(da,1-t).addScaledVector(db,t);});
+      curve.updateArcLengths();
+      route.mesh.geometry.dispose();route.mesh.geometry=new THREE.TubeGeometry(curve,48,route.r,7,false);
+      for(const flow of flows)if(flow.curve===curve){flow.sheath.geometry.dispose();flow.sheath.geometry=new THREE.TubeGeometry(curve,56,["pv","pumpPower","buildingPower"].includes(flow.kind)?.119:.177,8,false);}
+    }
+  }
   // A visible, non-pickable outline identifies the exact group being edited.
   const selectionOutline=new THREE.Box3Helper(new THREE.Box3(),0x63d9ff);
   selectionOutline.material.depthTest=false;selectionOutline.material.transparent=true;
@@ -2247,7 +2269,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       ring.material.opacity=.23*(1-u);
     }
     if(playing&&m.creek.map)m.creek.map.offset.y=(m.creek.map.offset.y+dt*.012)%1;
-    updateSelectionOutline();renderer.render(scene,camera);
+    refreshUtilityRoutes();updateSelectionOutline();renderer.render(scene,camera);
   }
 
   function facadeProbe(parent,front,solidX,solidY){
