@@ -1,3 +1,4 @@
+import {saveLayout,loadLayout} from "./visual-layout-storage.mjs";
 import {makeScene} from "./scene.js";
 import {installFarmNativeStudy} from "./farm-study-ui.mjs";
 import {nativeLedgerCsv} from "./native-ledger.mjs";
@@ -505,6 +506,14 @@ $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("ob
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
+for(const [label,action] of [
+ ["Save layout",()=>{saveLayout(localStorage,scene.editor.layout());editMessage("Layout saved on this device");}],
+ ["Load layout",()=>runEdit(()=>scene.editor.restoreLayout(loadLayout(localStorage)))]
+]){
+ const button=document.createElement("button");button.type="button";button.textContent=label;
+ button.addEventListener("click",()=>{try{action();}catch(error){editMessage(error.message);}});
+ $("objectRedo").parentElement.append(button);
+}
 $("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
