@@ -1760,7 +1760,16 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       const route=routeMeshes.get(curve),original=route.points;
       const first=start?start.localToWorld(a.clone()):a.clone(),last=end?end.localToWorld(b.clone()):b.clone();
       const da=first.clone().sub(original[0]),db=last.clone().sub(original.at(-1));
-      curve.points=original.map((p,i)=>{const t=i/(original.length-1);return p.clone().addScaledVector(da,1-t).addScaledVector(db,t);});
+      // Preserve terrain-relative clearance (including buried gate segments) at
+      // intermediate waypoints; endpoints remain exact equipment-local anchors.
+      curve.points=original.map((p,i)=>{
+        if(i===0)return first.clone();
+        if(i===original.length-1)return last.clone();
+        const t=i/(original.length-1);
+        const next=p.clone().addScaledVector(da,1-t).addScaledVector(db,t);
+        next.y=terrainY(next.x,next.z)+(p.y-terrainY(p.x,p.z));
+        return next;
+      });
       curve.updateArcLengths();
       route.mesh.geometry.dispose();route.mesh.geometry=new THREE.TubeGeometry(curve,48,route.r,7,false);
       for(const flow of flows)if(flow.curve===curve){flow.sheath.geometry.dispose();flow.sheath.geometry=new THREE.TubeGeometry(curve,56,["pv","pumpPower","buildingPower"].includes(flow.kind)?.119:.177,8,false);}
