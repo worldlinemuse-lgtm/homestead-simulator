@@ -37,3 +37,12 @@ export function footprintInsideSite(b){
  return Boolean(b&&[b.x0,b.x1,b.z0,b.z1].every(Number.isFinite)&&
  b.x0<=b.x1&&b.z0<=b.z1&&b.x0>=-58&&b.x1<=58&&b.z0>=-37&&b.z1<=36);
 }
+
+/** Subdivide a pointer move so a large frame delta cannot tunnel through obstacles. */
+export function placementSweep(from,to,maxStep=.25){
+ if(![from?.x,from?.z,to?.x,to?.z,maxStep].every(Number.isFinite)||maxStep<=0)throw new RangeError("Invalid placement sweep");
+ const distance=Math.hypot(to.x-from.x,to.z-from.z);
+ const n=Math.max(1,Math.ceil(distance/maxStep));
+ if(n>1024)throw new RangeError("Placement sweep exceeds site");
+ return Array.from({length:n},(_,i)=>({x:from.x+(to.x-from.x)*(i+1)/n,z:from.z+(to.z-from.z)*(i+1)/n}));
+}

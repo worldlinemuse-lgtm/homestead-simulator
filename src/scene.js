@@ -7,7 +7,7 @@ import {FARM_PERIMETER,GARDEN_PLAN,gardenBounds,fenceToGardenClearance,
   FARM_WATER_SUPPLY_ROUTE,utilityFenceClearance} from "./plot-layout.mjs";
 import {seasonalSun} from "./seasonal-sun.mjs";
 import {nativeHydraulicPickPlan} from "./native-hydraulic-controls.mjs";
-import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite} from "./visual-layout.mjs";
+import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite,placementSweep} from "./visual-layout.mjs";
 import {nativeCoopRoofPlacement,nativeCoopGableProfile} from "./coop-roof-geometry.mjs";
 
 /**
@@ -1570,7 +1570,15 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         if(gestureMoved){
           const target=dragPlacementTarget(hit.point,{x:dragging.offsetX,z:dragging.offsetZ});
           canvas.style.cursor="grabbing";
-          if(moveVisualObject(dragging.id,target.x,target.z,false)){
+          const root=editableObjects.get(dragging.id).root;
+          let clear=true;
+          // Validate intermediate footprints, not just the final cursor location.
+          // A fast pointer cannot jump a building or fence in a single frame.
+          for(const point of placementSweep(root.position,target)){
+            if(!moveVisualObject(dragging.id,point.x,point.z,false)){clear=false;break;}
+            dragging.moved=dragging.moved||changedPlacement(dragging.originalPosition,root.position);
+          }
+          if(clear){
             dragging.moved=true;dragging.blocked=false;
             dragFeedback("Moving object · "+target.x.toFixed(2)+", "+target.z.toFixed(2)+" m");
           }else{
