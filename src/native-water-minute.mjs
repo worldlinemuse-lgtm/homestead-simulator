@@ -47,11 +47,23 @@ export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId, pu
     const active = configured.map(config=>{
       const part=world.parts.find(p=>String(p.id)===config.id);
       if(!part || part.type!=="pump_sky" || !part.params) throw new Error("Original Water pump identity missing or not a pump_sky");
-      return {part,psi:config.psi};
+      return {part,psi:config.psi,id:config.id,requestedWh:config.requestedWh};
     });
-    const powered=requestedWh>0 && deliveredWh+EPS>=requestedWh;
-    const pumpEnabled=powered && active.some(p=>p.psi>0);
-    for(const p of active) p.part.params.psi=powered?p.psi:0;
+    const explicit=active.every(p=>p.requestedWh!==undefined);
+    if(!explicit && active.some(p=>p.requestedWh!==undefined)) throw new Error("Mixed pump demand configuration");
+    const count=active.filter(p=>p.psi>0).length;
+    for(const p of active) p.requestedWh=validate("pump requested Wh",explicit?p.requestedWh:(p.psi>0&&count?requestedWh/count:0));
+    if(Math.abs(active.reduce((s,p)=>s+p.requestedWh,0)-requestedWh)>EPS) throw new Error("Pump demand mismatch");
+    let remaining=deliveredWh;
+    const pumpAllocations=active.map(p=>{
+      const servedWh=Math.min(remaining,p.requestedWh);
+      remaining=Math.max(0,remaining-servedWh);
+      const enabled=p.psi>0&&p.requestedWh>0&&servedWh+EPS>=p.requestedWh;
+      p.part.params.psi=enabled?p.psi:0;
+      return {id:p.id,requestedWh:p.requestedWh,servedWh,enabled};
+    });
+    if(Math.abs(pumpAllocations.reduce((s,p)=>s+p.servedWh,0)-deliveredWh)>EPS) throw new Error("Pump allocation mismatch");
+    const pumpEnabled=pumpAllocations.some(p=>p.enabled);
     // Unmetered pumps must never generate pressure.
     const excluded=world.parts.filter(p=>p.type==="pump_sky"&&!active.some(a=>a.part===p)).map(part=>({part,psi:part.params.psi}));
     for(const p of excluded) p.part.params.psi=0;
@@ -79,7 +91,7 @@ export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId, pu
       native: {
         source: "water-purification-simulator/source/engine.js",
         sourceBlob: ORIGINAL_WATER_ENGINE_BLOB,
-        pumpEnabled, elapsedSeconds: elapsed,
+        pumpEnabled, pumpAllocations, elapsedSeconds: elapsed,
         hydraulicSubsteps: iterations
       }
     };
