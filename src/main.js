@@ -41,11 +41,13 @@ function refreshObjectEditor(){
  if(!scene?.editor)return;
  const list=scene.editor.list(),current=scene.editor.selected();
  const sel=$("objectList"),old=sel.value;
- sel.replaceChildren();
- for(const item of list){const opt=document.createElement("option");
-  opt.value=item.id;opt.textContent=item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type);
-  sel.append(opt)}
- sel.value=current.id;
+ const options=list.map(item=>[item.id,item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type)]);
+ // Do not rebuild a live dropdown every simulation tick: this interrupts touch selection.
+ if(sel.options.length!==options.length||options.some(([id,label],i)=>sel.options[i].value!==id||sel.options[i].textContent!==label)){
+  sel.replaceChildren();
+  for(const [id,label] of options){const opt=document.createElement("option");opt.value=id;opt.textContent=label;sel.append(opt);}
+ }
+ if(sel.value!==current.id)sel.value=current.id;
  $("objectRemove").disabled=current.locked;
  $("objectSwap").disabled=current.locked;
  $("objectUndo").disabled=!scene.editor.status().undoCount;
@@ -506,7 +508,7 @@ $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
 $("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
- $(id).addEventListener("click",()=>runEdit(()=>scene.editor.move(dx,dz)));
+ $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);}));
 }
 for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{
