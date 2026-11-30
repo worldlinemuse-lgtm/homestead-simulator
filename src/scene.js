@@ -240,7 +240,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     }
     return {min,max};
   }
-  const foundations=[];
+  const foundations=[],foundationByRoot=new Map();
   function foundationFor(g,cx,cz,w,d,material=m.stone,{clearance=.04,embed=.32,round=false}={}){
     const bounds=footprintBounds(cx,cz,w,d);
     const top=bounds.max+clearance,bottom=bounds.min-embed,height=top-bottom;
@@ -251,9 +251,23 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     pad.name=g.userData.label+" foundation";
     pad.userData={assetId:g.userData.label,physicsRole:"fixed",collider:"static-support",unit:"m"};
     g.add(pad);
-    foundations.push({asset:g.userData.label,top,bottom,minTerrain:bounds.min,
-      maxTerrain:bounds.max,footprint:[w,d],minimumEmbedM:bounds.min-bottom});
+    const record={asset:g.userData.label,top,bottom,minTerrain:bounds.min,
+      maxTerrain:bounds.max,footprint:[w,d],minimumEmbedM:bounds.min-bottom};
+    foundations.push(record);
+    foundationByRoot.set(g,{pad,w,d,clearance,embed,round,record,initialHeight:height});
     return g;
+  }
+  function groundEditableRoot(root,x,z){
+    root.position.copy(at(x,z));
+    const support=foundationByRoot.get(root);
+    if(!support)return;
+    const {pad,w,d,clearance,embed,round,record,initialHeight}=support;
+    const c=Math.abs(Math.cos(root.rotation.y)),s=Math.abs(Math.sin(root.rotation.y));
+    const bounds=footprintBounds(x,z,round?w:w*c+d*s,round?d:w*s+d*c);
+    const top=bounds.max+clearance,bottom=bounds.min-embed,height=top-bottom;
+    root.position.y=top;pad.scale.y=height/initialHeight;pad.position.y=-height/2;
+    Object.assign(record,{top,bottom,minTerrain:bounds.min,maxTerrain:bounds.max,minimumEmbedM:bounds.min-bottom});
+    root.updateMatrixWorld(true);
   }
   function mesh(geo,material,x=0,y=0,z=0,cast=true){
     const v=new THREE.Mesh(geo,material);v.position.set(x,y,z);v.castShadow=cast;v.receiveShadow=true;return v;
@@ -1514,7 +1528,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   function cancelDrag(){
     if(dragging?.moved){
       const obj=editableObjects.get(dragging.id);
-      if(obj){obj.root.position.copy(dragging.originalPosition);obj.root.updateMatrixWorld(true);}
+      if(obj){groundEditableRoot(obj.root,dragging.originalPosition.x,dragging.originalPosition.z);obj.root.updateMatrixWorld(true);}
     }
     dragging=null;canvas.style.cursor="";
   }
@@ -1814,7 +1828,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     garden.rotation.y=layout.garden.angle;
     for(const [id,root] of siteRoots){
       const point=layout.sites?.[id]||initialSites.get(id);
-      root.position.copy(at(point.x,point.z));root.rotation.y=point.angle;
+      root.rotation.y=point.angle;groundEditableRoot(root,point.x,point.z);
     }
     for(const [id,entry] of [...editableObjects]){
       if(id==="garden"||entry.site)continue;
@@ -1849,9 +1863,9 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(!obj||!Number.isFinite(x)||!Number.isFinite(z))
       throw new RangeError("Select an editable object and finite coordinates");
     const old=obj.root.position.clone(),before=record?visualLayout():null;
-    obj.root.position.copy(at(x,z));
+    groundEditableRoot(obj.root,x,z);
     if(!insidePlacement(obj.root,id)){
-      obj.root.position.copy(old);
+      groundEditableRoot(obj.root,old.x,old.z);
       obj.root.updateMatrixWorld(true);
       return false;
     }
@@ -1925,8 +1939,9 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(Math.abs(delta% (2*Math.PI))<1e-7)return selectVisualObject(selectedEditId);
     const before=visualLayout(),prior=obj.root.rotation.y;
     obj.root.rotation.y+=delta;
+    groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
     if(!insidePlacement(obj.root,selectedEditId)){
-      obj.root.rotation.y=prior;throw new RangeError("Rotation violates spacing");
+      obj.root.rotation.y=prior;groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);throw new RangeError("Rotation violates spacing");
     }
     registerUndo(before);
     return selectVisualObject(selectedEditId);
