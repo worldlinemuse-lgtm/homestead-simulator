@@ -508,7 +508,14 @@ for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
  $(id).addEventListener("click",()=>runEdit(()=>scene.editor.move(dx,dz)));
 }
-$("objectRotate").addEventListener("click",()=>runEdit(()=>scene.editor.rotate(Math.PI/2)));
+for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
+ $(id).addEventListener("click",()=>runEdit(()=>{
+   const field=$("objectAngleStep"),degrees=Number(field.value);
+   if(!field.value.trim()||!Number.isFinite(degrees)||degrees<1||degrees>180)
+     throw new RangeError("Rotation increment must be 1–180 degrees");
+   return scene.editor.rotate(direction*degrees*Math.PI/180);
+ }));
+}
 for(const [id,out,key,fn] of [["cloud","cloudOut","cloudTransmittance",x=>fmt(x*100,0)+"%"],["houseLoad","houseLoadOut","backgroundLoadW",x=>fmt(x,0)+" W"],["pumpLoad","pumpLoadOut","pumpElectricalW",x=>fmt(x,0)+" W"],["pumpPressure","pumpPressureOut","pumpPressurePsi",x=>fmt(x,0)+" psi"]]){
  $(id).addEventListener("input",()=>{
    const raw=Number($(id).value),v=id==="cloud"?raw/100:raw;
