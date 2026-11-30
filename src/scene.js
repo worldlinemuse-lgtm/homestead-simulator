@@ -1688,7 +1688,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   }
   let editorEnabled=true,selectedEditId="garden",serial=0,dragging=null,
       pendingPlaceType=null;
-  const undoHistory=[];
+  const undoHistory=[],redoHistory=[];
   const PROP_TYPES=Object.freeze(["planter","compost","fruit-tree","barrel"]);
   function removeSelectable(group){
     group.traverse(o=>{if(o.isMesh){
@@ -1706,7 +1706,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
           z:entry.root.position.z,angle:entry.root.rotation.y}))};
   }
   function registerUndo(layout=visualLayout()){
-    undoHistory.push(layout);if(undoHistory.length>35)undoHistory.shift()
+    redoHistory.length=0;undoHistory.push(layout);if(undoHistory.length>35)undoHistory.shift()
   }
   function buildVisualProp(group,type){
     if(!PROP_TYPES.includes(type))throw new RangeError("Unknown visual prop");
@@ -1885,10 +1885,16 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   }
   function undoVisualEdit(){
     const prior=undoHistory.pop();if(!prior)return false;
+    redoHistory.push(visualLayout());
     applyVisualLayout(prior.snapshot||prior);return true;
   }
+  function redoVisualEdit(){
+    const next=redoHistory.pop();if(!next)return false;
+    undoHistory.push(visualLayout());if(undoHistory.length>35)undoHistory.shift();
+    applyVisualLayout(next);return true;
+  }
   function resetVisualLayout(){
-    undoHistory.length=0;
+    undoHistory.length=0;redoHistory.length=0;
     applyVisualLayout({garden:{x:GARDEN_PLAN.x,z:GARDEN_PLAN.z,angle:0},
       sites:Object.fromEntries(initialSites),props:[]});
     serial=0;selectedEditId="garden";
@@ -1916,7 +1922,8 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     selected:()=>selectVisualObject(selectedEditId),
     select:selectVisualObject,add:addVisualObject,beginPlace:beginPlaceVisualObject,
     swap:swapVisualObject,move:shiftVisualObject,rotate:rotateVisualObject,
-    remove:removeVisualObject,undo:undoVisualEdit,reset:resetVisualLayout,
+    remove:removeVisualObject,undo:undoVisualEdit,redo:redoVisualEdit,reset:resetVisualLayout,
+    moveTo:(x,z)=>{if(!moveVisualObject(selectedEditId,x,z))throw new RangeError('Placement blocked');return selectVisualObject(selectedEditId);},
     layout:visualLayout,
     project:id=>{
       const entry=editableObjects.get(id);
@@ -1928,7 +1935,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       return screenPoint(at(x,z));
     },
     status:()=>({enabled:editorEnabled,selectedId:selectedEditId,
-      pendingPlaceType,undoCount:undoHistory.length,
+      pendingPlaceType,undoCount:undoHistory.length,redoCount:redoHistory.length,
       props:[...editableObjects.values()].filter(e=>!e.site&&e.type!=="garden").length})
   });
   const observer=new ResizeObserver(()=>{

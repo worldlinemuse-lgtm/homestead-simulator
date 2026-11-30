@@ -48,6 +48,9 @@ function refreshObjectEditor(){
  sel.value=current.id;
  $("objectRemove").disabled=current.locked;
  $("objectSwap").disabled=current.locked;
+ $("objectUndo").disabled=!scene.editor.status().undoCount;
+ $("objectRedo").disabled=!scene.editor.status().redoCount;
+ for(const [id,value] of [["objectX",current.x],["objectZ",current.z]])if(document.activeElement!==$(id))$(id).value=String(Math.round(value*100)/100);
 }
 function editMessage(message,error=false){
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
@@ -499,6 +502,8 @@ $("objectAdd").addEventListener("click",()=>{
 $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("objectType").value)));
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
+$("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
+$("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
  $(id).addEventListener("click",()=>runEdit(()=>scene.editor.move(dx,dz)));
