@@ -1519,11 +1519,11 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     dragging=null;canvas.style.cursor="";
   }
   canvas.addEventListener("pointerdown",e=>{
-    if(e.pointerType==="mouse"&&e.button!==0)return;
+    if(e.pointerType==="mouse"&&e.button!==0&&e.button!==1&&e.button!==2)return;
     if(pointerMap.size===0)gestureMoved=false;
-    pointerMap.set(e.pointerId,{x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY});
+    pointerMap.set(e.pointerId,{x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,pan:e.button===1||e.button===2||e.shiftKey});
     canvas.setPointerCapture(e.pointerId);
-    if(editorEnabled&&!pendingPlaceType&&pointerMap.size===1){
+    if(editorEnabled&&!pendingPlaceType&&pointerMap.size===1&&!pointerMap.get(e.pointerId).pan){
       const rect=canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(
         (e.clientX-rect.left)/rect.width*2-1,
@@ -1560,7 +1560,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       if(hit){
         // As in the original Water editor, the placement grid is 0.25 m.
         // Preserve the pointer grab offset, so the object does not jump.
-        if(Math.hypot(p.x-p.x0,p.y-p.y0)>6){
+        if(gestureMoved){
           const target=dragPlacementTarget(hit.point,{x:dragging.offsetX,z:dragging.offsetZ});
           canvas.style.cursor="grabbing";
           if(moveVisualObject(dragging.id,target.x,target.z,false)){
@@ -1585,6 +1585,13 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       }
       pinchDistance=d;
     }else if(pointerMap.size===1&&gestureMoved){
+      if(p.pan){
+        const forward=toLook.clone().sub(toEye);forward.y=0;forward.normalize();
+        const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0));
+        const scale=2*toEye.distanceTo(toLook)*Math.tan(THREE.MathUtils.degToRad(camera.fov/2))/Math.max(1,canvas.clientHeight);
+        const shift=right.multiplyScalar(-dx*scale).addScaledVector(forward,dy*scale);
+        toLook.add(shift);toEye.add(shift);cameraFloor(toEye);return;
+      }
       const offset=toEye.clone().sub(toLook);
       const sph=new THREE.Spherical().setFromVector3(offset);
       sph.theta-=dx*.0048;sph.phi=THREE.MathUtils.clamp(sph.phi+dy*.0048,.24,1.43);
@@ -1594,8 +1601,10 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   });
   canvas.addEventListener("pointerup",e=>{
     if(!pointerMap.has(e.pointerId))return;
+    const wasPan=pointerMap.get(e.pointerId).pan;
     pointerMap.delete(e.pointerId);
     if(pointerMap.size<2)pinchDistance=null;
+    if(wasPan)return;
     if(dragging&&dragging.pointerId===e.pointerId){
       const movedObject=editableObjects.get(dragging.id);
       const changed=dragging.moved&&movedObject&&changedPlacement(dragging.originalPosition,movedObject.root.position);
@@ -1659,6 +1668,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   };
   canvas.addEventListener("pointercancel",cancelPointer);
   canvas.addEventListener("lostpointercapture",cancelPointer);
+  canvas.addEventListener("contextmenu",e=>e.preventDefault());
   canvas.addEventListener("wheel",e=>{
     e.preventDefault();trackedAnimalId=null;
     const delta=Math.exp(e.deltaY*.0011);
