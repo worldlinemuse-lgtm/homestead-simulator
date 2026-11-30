@@ -60,7 +60,7 @@ export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId, pu
       remaining=Math.max(0,remaining-servedWh);
       const enabled=p.psi>0&&p.requestedWh>0&&servedWh+EPS>=p.requestedWh;
       p.part.params.psi=enabled?p.psi:0;
-      return {id:p.id,requestedWh:p.requestedWh,servedWh,enabled};
+      return {id:p.id,requestedWh:p.requestedWh,servedWh,unservedWh:Math.max(0,p.requestedWh-servedWh),enabled};
     });
     if(Math.abs(pumpAllocations.reduce((s,p)=>s+p.servedWh,0)-deliveredWh)>EPS) throw new Error("Pump allocation mismatch");
     const pumpEnabled=pumpAllocations.some(p=>p.enabled);

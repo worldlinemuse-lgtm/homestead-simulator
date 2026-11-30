@@ -63,7 +63,12 @@ export function createOriginalCoupledHour({
     const settings=state.operatingSettings ?? {};
     const baseLoad=validate("Background equipment W",settings.backgroundLoadW ?? backgroundLoadW);
     const pumpLoad=validate("Water pump nameplate W",settings.pumpLoadW ?? pumpLoadW);
-    for(const p of pumps) p.requestedWh=p.psi>0?pumpLoad/60:0;
+    const overrides=settings.pumpLoadWById ?? {};
+    if(typeof overrides!=="object" || Array.isArray(overrides)) throw new TypeError("Invalid pump nameplate map");
+    for(const p of pumps){
+      const watts=validate("Water pump nameplate W: "+p.id,Object.hasOwn(overrides,p.id)?overrides[p.id]:pumpLoad);
+      p.requestedWh=p.psi>0?watts/60:0;
+    }
     const waterStep=createOriginalWaterMinuteStep(waterCore,{pumps});
     // The original source's equipment identity, watts and duty calculations
     // determine Farm demand. No second set of Farm watts is maintained here.
@@ -81,6 +86,7 @@ export function createOriginalCoupledHour({
         farm:"original_farm_equipment_snapshot",
         background:"scenario_background_load",
         waterPump:"scenario_pump_nameplate_power",
+        waterPumps:pumps.map(x=>({...x})),
         farmEquipment:farm.equipment.map(x=>({...x}))
       }
     };
