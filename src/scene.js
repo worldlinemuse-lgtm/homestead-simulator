@@ -1913,6 +1913,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     const root=freshVisualProp(type,id,x,z);
     if(!insidePlacement(root,id)){
       removeSelectable(root);scene.remove(root);editableObjects.delete(id);
+      root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
       throw new RangeError("Placement overlaps equipment, fence or another part");
     }
     registerUndo(before);
@@ -1933,16 +1934,20 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   });
   function addVisualObject(type){
     if(!PROP_TYPES.includes(type))throw new RangeError("Invalid object replacement type");
-    const before=visualLayout();
-    const id="prop-"+(++serial);
-    const x=7+(serial%4)*3.5,z=25+Math.floor(serial/4)*3;
-    const root=freshVisualProp(type,id,x,z);
-    if(!insidePlacement(root,id)){
-      removeSelectable(root);scene.remove(root);editableObjects.delete(id);
-      root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
-      throw new RangeError("No free space at the proposed placement");
+    const before=visualLayout(),id="prop-"+(++serial);
+    const root=freshVisualProp(type,id,7,25);
+    // Search a bounded grid rather than failing at the first occupied slot.
+    for(let z=25;z>=-33;z-=3.5){
+      for(let x=7;x<=54;x+=3.5){
+        groundEditableRoot(root,x,z);
+        if(insidePlacement(root,id)){
+          registerUndo(before);return selectVisualObject(id);
+        }
+      }
     }
-    registerUndo(before);return selectVisualObject(id);
+    removeSelectable(root);scene.remove(root);editableObjects.delete(id);
+    root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
+    throw new RangeError("No free space found; choose a location manually");
   }
   function swapVisualObject(type){
     if(!PROP_TYPES.includes(type))throw new RangeError("Invalid replacement");
@@ -1952,8 +1957,11 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     const prev=obj.type;
     if(prev===type)return selectVisualObject(selectedEditId);
     buildVisualProp(obj.root,type);obj.type=type;outlineSignature="";
+    groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
     if(!insidePlacement(obj.root,selectedEditId)){
       buildVisualProp(obj.root,prev);obj.type=prev;
+      groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
+      outlineSignature="";
       throw new RangeError("Replacement would collide with another object");
     }
     registerUndo(before);
