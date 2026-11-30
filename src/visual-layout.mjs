@@ -31,3 +31,9 @@ export function changedPlacement(start,end){
  return Math.abs(start.x-end.x)>1e-7||Math.abs(start.z-end.z)>1e-7||
         Math.abs((start.angle??0)-(end.angle??0))>1e-7;
 }
+
+/** Entire projected footprint must remain inside the editable terrain. */
+export function footprintInsideSite(b){
+ return Boolean(b&&[b.x0,b.x1,b.z0,b.z1].every(Number.isFinite)&&
+ b.x0<=b.x1&&b.z0<=b.z1&&b.x0>=-58&&b.x1<=58&&b.z0>=-37&&b.z1<=36);
+}

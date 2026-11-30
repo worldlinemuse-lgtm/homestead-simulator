@@ -7,7 +7,7 @@ import {FARM_PERIMETER,GARDEN_PLAN,gardenBounds,fenceToGardenClearance,
   FARM_WATER_SUPPLY_ROUTE,utilityFenceClearance} from "./plot-layout.mjs";
 import {seasonalSun} from "./seasonal-sun.mjs";
 import {nativeHydraulicPickPlan} from "./native-hydraulic-controls.mjs";
-import {solarPostMount,dragPlacementTarget,changedPlacement} from "./visual-layout.mjs";
+import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite} from "./visual-layout.mjs";
 import {nativeCoopRoofPlacement,nativeCoopGableProfile} from "./coop-roof-geometry.mjs";
 
 /**
@@ -1792,8 +1792,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       if(nativeCoopProof.portal &&
         (aabbOverlap(b,nativeCoopProof.portal.coop)||
          aabbOverlap(b,nativeCoopProof.portal.run)))return false;
-    }else if(root.position.x< -58||root.position.x>58||
-             root.position.z< -37||root.position.z>36)return false;
+    }else if(!footprintInsideSite(b))return false;
     for(const [otherId,other] of editableObjects){
       if(otherId!==id&&new THREE.Box3().setFromObject(other.root).intersectsBox(bounds3))
         return false;
