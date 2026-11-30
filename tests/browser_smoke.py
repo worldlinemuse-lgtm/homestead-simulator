@@ -881,10 +881,40 @@ try:
             start=page.evaluate("(id) => window.HomesteadApp.editProject(id)",placed["id"])
             end=page.evaluate("(p) => window.HomesteadApp.editGroundScreen(p.x+1,p.z)",placed)
             assert start["visible"] and end["visible"],(start,end)
-            page.mouse.move(start["x"],start["y"])
-            page.mouse.down()
-            page.mouse.move(end["x"],end["y"],steps=12)
-            page.mouse.up()
+            # Cancel a real drag in progress; no changed coordinates or undo entry.
+            checkpoint("editor:cancel-drag")
+            undo_before=editor["undoCount"]
+            if mobile:
+                touch=page.context.new_cdp_session(page)
+                def touch_event(kind,points):
+                    touch.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":points})
+                def finger(p):
+                    return {"x":p["x"],"y":p["y"],"id":1}
+                touch_event("touchStart",[finger(start)])
+                touch_event("touchMove",[finger(end)])
+                touch_event("touchCancel",[])
+            else:
+                page.mouse.move(start["x"],start["y"])
+                page.mouse.down()
+                page.mouse.move(end["x"],end["y"],steps=12)
+                page.keyboard.press("Escape")
+                page.mouse.up()
+            cancelled=page.evaluate("(id) => window.HomesteadApp.editList().find(x => x.id===id)",placed["id"])
+            assert abs(cancelled["x"]-placed["x"])<1e-8 and abs(cancelled["z"]-placed["z"])<1e-8,(placed,cancelled)
+            assert page.evaluate("window.HomesteadApp.edit().undoCount")==undo_before
+            checkpoint("editor:touch-drag" if mobile else "editor:mouse-drag")
+            if mobile:
+                touch_event("touchStart",[finger(start)])
+                for i in range(1,13):
+                    touch_event("touchMove",[{"x":start["x"]+(end["x"]-start["x"])*i/12,
+                                              "y":start["y"]+(end["y"]-start["y"])*i/12,"id":1}])
+                touch_event("touchEnd",[])
+                touch.detach()
+            else:
+                page.mouse.move(start["x"],start["y"])
+                page.mouse.down()
+                page.mouse.move(end["x"],end["y"],steps=12)
+                page.mouse.up()
             after=page.evaluate("(id) => window.HomesteadApp.editList().find(x => x.id===id)",placed["id"])
             assert abs(after["x"]-placed["x"])>.25 or abs(after["z"]-placed["z"])>.25,(placed,after)
             assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
