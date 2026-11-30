@@ -1956,10 +1956,25 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   function shiftVisualObject(dx,dz){
     const obj=editableObjects.get(selectedEditId);
     if(!obj)throw new RangeError("No object selected");
+    return moveSelectedTo(obj.root.position.x+dx,obj.root.position.z+dz);
+  }
+  function moveSelectedTo(x,z){
+    const obj=editableObjects.get(selectedEditId);
+    if(!obj||!Number.isFinite(x)||!Number.isFinite(z))throw new RangeError("Invalid placement coordinates");
     const before=visualLayout(),old=obj.root.position.clone();
-    if(!moveVisualObject(selectedEditId,obj.root.position.x+dx,
-       obj.root.position.z+dz,false))throw new RangeError("Move blocked by terrain, enclosure or building");
-    if(changedPlacement(old,obj.root.position))registerUndo(before);
+    if(!changedPlacement(old,{x,z}))return selectVisualObject(selectedEditId);
+    // Coordinate entry and arrow controls obey the same swept collision rules as drag.
+    try{
+      for(const point of placementSweep(old,{x,z})){
+        if(!moveVisualObject(selectedEditId,point.x,point.z,false))
+          throw new RangeError("Move blocked by terrain, enclosure or building");
+      }
+    }catch(error){
+      groundEditableRoot(obj.root,old.x,old.z);
+      obj.root.updateMatrixWorld(true);
+      throw error;
+    }
+    registerUndo(before);
     return selectVisualObject(selectedEditId);
   }
   function removeVisualObject(){
@@ -2011,7 +2026,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     select:selectVisualObject,add:addVisualObject,beginPlace:beginPlaceVisualObject,
     swap:swapVisualObject,move:shiftVisualObject,rotate:rotateVisualObject,
     remove:removeVisualObject,undo:undoVisualEdit,redo:redoVisualEdit,reset:resetVisualLayout,
-    moveTo:(x,z)=>{if(!moveVisualObject(selectedEditId,x,z))throw new RangeError('Placement blocked');return selectVisualObject(selectedEditId);},
+    moveTo:moveSelectedTo,
     layout:visualLayout,
     project:id=>{
       const entry=editableObjects.get(id);
