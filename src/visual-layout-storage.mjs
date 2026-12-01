@@ -1,6 +1,6 @@
 export const LAYOUT_STORAGE_KEY="homestead.visual-layout.v1";
 export function validateLayout(value,siteIds,types){
- const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort().join("|")===[...keys].sort().join("|");
+ const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(key=>Object.hasOwn(v,key));
  const point=v=>exact(v,["x","z","angle"])&&[v.x,v.z,v.angle].every(Number.isFinite)&&Math.abs(v.x)<=1000&&Math.abs(v.z)<=1000&&Math.abs(v.angle)<=1e6;
  if(!exact(value,["garden","sites","props"])||!point(value.garden)||!exact(value.sites,siteIds)||!Object.values(value.sites).every(point)||!Array.isArray(value.props)||value.props.length>200)throw new RangeError("Invalid layout schema");
  const ids=new Set(siteIds);
@@ -10,7 +10,11 @@ export function validateLayout(value,siteIds,types){
  }
  return structuredClone(value);
 }
-export function saveLayout(storage,layout){storage.setItem(LAYOUT_STORAGE_KEY,JSON.stringify({version:1,layout}));}
+export function saveLayout(storage,layout){
+ const raw=JSON.stringify({version:1,layout});
+ if(raw.length>100000)throw new RangeError("Saved layout too large");
+ storage.setItem(LAYOUT_STORAGE_KEY,raw);
+}
 export function loadLayout(storage){
  const raw=storage.getItem(LAYOUT_STORAGE_KEY);
  if(raw===null)throw new Error("No saved layout");
