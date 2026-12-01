@@ -1768,6 +1768,24 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       for(const flow of flows)if(flow.curve===curve){flow.sheath.geometry.dispose();flow.sheath.geometry=new THREE.TubeGeometry(curve,Math.max(56,curve.points.length*2),["pv","pumpPower","buildingPower"].includes(flow.kind)?.119:.177,8,false);}
     }
   }
+  function utilityRouteAudit(){
+    refreshUtilityRoutes();
+    return routedEndpoints.map(({curve,start,end,a,b,samples})=>{
+      const first=start?start.localToWorld(a.clone()):a.clone(),last=end?end.localToWorld(b.clone()):b.clone();
+      const points=curve.getPoints(Math.max(48,samples.length-1));
+      const original=routeMeshes.get(curve).points;
+      const moved=first.distanceToSquared(original[0])>=1e-12||last.distanceToSquared(original.at(-1))>=1e-12;
+      let minClearanceM=Infinity,maxClearanceErrorM=0;
+      for(let i=1;i<points.length-1;i++){
+        const p=points[i],q=samples[i];
+        const clearance=p.y-terrainY(p.x,p.z);
+        minClearanceM=Math.min(minClearanceM,clearance);
+        if(q)maxClearanceErrorM=Math.max(maxClearanceErrorM,Math.abs(clearance-(q.y-terrainY(q.x,q.z))));
+      }
+      return {startId:start?.userData.editorId??null,endId:end?.userData.editorId??null,moved,
+        startErrorM:points[0].distanceTo(first),endErrorM:points.at(-1).distanceTo(last),minClearanceM,maxClearanceErrorM};
+    });
+  }
   // A visible, non-pickable outline identifies the exact group being edited.
   const selectionOutline=new THREE.Box3Helper(new THREE.Box3(),0x63d9ff);
   selectionOutline.material.depthTest=false;selectionOutline.material.transparent=true;
@@ -2332,6 +2350,8 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       for(let k=0;k<s.ears.length;k++)
         s.ears[k].rotation.z=active?Math.sin(phase*.54+k)*.07:0;
     }
+    // Rebuild changed routes before positioning particles, so both use the same path this frame.
+    refreshUtilityRoutes();
     const e=data?.last?.energy,w=data?.last?.water;
     for(const f of flows){
       const amount=flowAmount(f.kind,e,w);
@@ -2357,7 +2377,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       ring.material.opacity=.23*(1-u);
     }
     if(playing&&m.creek.map)m.creek.map.offset.y=(m.creek.map.offset.y+dt*.012)%1;
-    refreshUtilityRoutes();updateSelectionOutline();renderer.render(scene,camera);
+    updateSelectionOutline();renderer.render(scene,camera);
   }
 
   function facadeProbe(parent,front,solidX,solidY){
@@ -2456,6 +2476,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     },resize(){const r=canvas.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix()},
     dispose(){disposed=true;observer.disconnect();renderer.dispose();scene.traverse(obj=>{if(obj.geometry)obj.geometry.dispose()})},
     stats(){return {animals:agents.children.length,paths:flows.length,view,meshes:selectable.length,playing,
+      utilityRoutes:utilityRouteAudit(),
       solarBatteryPickable:selectable.includes(batteryBox),
       solarBatteryPickTarget:(()=>{
        // Project the actual displayed model for desktop/mobile raycast acceptance.
