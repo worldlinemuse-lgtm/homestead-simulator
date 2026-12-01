@@ -919,6 +919,29 @@ try:
             assert abs(after["x"]-placed["x"])>.25 or abs(after["z"]-placed["z"])>.25,(placed,after)
             assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
             page.locator("#inspectBtn").click()
+            # Center the selected object using the actual inspector button.
+            checkpoint("editor:center-camera-selection")
+            page.locator("#objectList").select_option(placed["id"])
+            page.locator("#objectEditor details summary").click()
+            focus_before=page.evaluate("""() => ({
+                model:JSON.stringify(window.HomesteadApp.snapshot()),
+                editor:window.HomesteadApp.edit(),
+                layout:window.HomesteadApp.editList()
+            })""")
+            page.locator("#objectFocus").click()
+            assert page.locator("#inspector").is_hidden()
+            page.wait_for_function("""id => {
+                const app=window.HomesteadApp,c=app.world().camera;
+                const p=app.editProject(id),r=document.querySelector("#world").getBoundingClientRect();
+                return c.eyeTargetResidualM<.025 && c.lookTargetResidualM<.025 &&
+                    p.visible && p.x>r.left && p.x<r.right && p.y>r.top && p.y<r.bottom;
+            }""",arg=placed["id"],timeout=15000)
+            assert page.evaluate("window.HomesteadApp.edit().selectedId")==placed["id"]
+            assert page.evaluate("window.HomesteadApp.edit().undoCount")==focus_before["editor"]["undoCount"]
+            assert page.evaluate("window.HomesteadApp.edit().redoCount")==focus_before["editor"]["redoCount"]
+            assert page.evaluate("window.HomesteadApp.editList()")==focus_before["layout"]
+            assert page.evaluate("JSON.stringify(window.HomesteadApp.snapshot())")==focus_before["model"]
+            page.locator("#inspectBtn").click()
             page.locator("#objectType").select_option("barrel")
             page.locator("#objectSwap").click()
             assert page.evaluate("window.HomesteadApp.editList().filter(x => x.id.startsWith('prop-')).at(-1).type")=="barrel"
