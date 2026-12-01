@@ -92,3 +92,39 @@ export function reconnectHydraulicLink(draft,id,from,to,core){
   draft.water=next;
   return draft;
 }
+
+/** Add or remove a source-native pipe. Pipes hold no liquid inventory in the
+ * original solver; all stored volume belongs to parts. Commit only after validation.
+ */
+export function editHydraulicLinkInventory(draft, operation, link, core){
+  const water=draft?.water;
+  if(!Array.isArray(water?.parts)||!Array.isArray(water.pipes)||!core?.PIPE||
+     typeof core.cloneWorld!=="function")throw new TypeError("Original hydraulic topology unavailable");
+  if(!["add","remove"].includes(operation)||typeof link?.id!=="string"||!link.id.trim())
+    throw new RangeError("Invalid pipe inventory operation");
+  const parts=new Set(water.parts.map(p=>p.id));
+  if(parts.size!==water.parts.length||parts.has(null)||parts.has(undefined))
+    throw new Error("Invalid native part identity");
+  const ids=new Set(water.parts.map(p=>String(p.id)));
+  for(const p of water.pipes){
+    if(p.id==null||ids.has(String(p.id)))throw new Error("Duplicate native hydraulic identity");
+    ids.add(String(p.id));
+  }
+  const exists=water.pipes.some(p=>String(p.id)===link.id);
+  if(operation==="add"&&(ids.has(link.id)||link.from===link.to||
+     !parts.has(link.from)||!parts.has(link.to)||!Object.hasOwn(core.PIPE,link.kind)))
+    throw new RangeError("Invalid new native pipe");
+  if(operation==="remove"&&!exists)throw new RangeError("Unknown native pipe");
+  const next=core.cloneWorld(water);
+  if(next===water||next.parts===water.parts||next.pipes===water.pipes||
+     next.pipes.some((p,i)=>p===water.pipes[i]))throw new Error("Native topology clone not isolated");
+  if(operation==="add")next.pipes.push({id:link.id,from:link.from,to:link.to,kind:link.kind,player:true});
+  else next.pipes=next.pipes.filter(p=>String(p.id)!==link.id);
+  for(const p of next.pipes){
+    if(p.from===p.to||!parts.has(p.from)||!parts.has(p.to)||!Object.hasOwn(core.PIPE,p.kind))
+      throw new RangeError("Invalid native topology");
+  }
+  delete next._by;delete next._H;
+  draft.water=next;
+  return draft;
+}
