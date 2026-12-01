@@ -1,4 +1,4 @@
-import {saveLayout,loadLayout} from "./visual-layout-storage.mjs";
+import {saveLayout,loadLayout,encodeLayout,decodeLayout} from "./visual-layout-storage.mjs";
 import {makeScene} from "./scene.js";
 import {installFarmNativeStudy} from "./farm-study-ui.mjs";
 import {nativeLedgerCsv} from "./native-ledger.mjs";
@@ -516,6 +516,30 @@ for(const [label,action] of [
  button.addEventListener("click",()=>{try{action();}catch(error){editMessage(error.message,true);}});
  $("objectRedo").parentElement.append(button);
 }
+const layoutImport=document.createElement("input");
+layoutImport.type="file";layoutImport.accept=".json,application/json";layoutImport.hidden=true;
+const importButton=document.createElement("button");importButton.type="button";importButton.textContent="Import layout";
+const downloadButton=document.createElement("button");downloadButton.type="button";downloadButton.textContent="Export layout";
+for(const button of [importButton,downloadButton])button.style.minHeight="44px";
+$("objectRedo").parentElement.append(importButton,downloadButton,layoutImport);
+importButton.addEventListener("click",()=>layoutImport.click());
+layoutImport.addEventListener("change",async()=>{
+ const file=layoutImport.files?.[0];layoutImport.value="";
+ if(!file)return;
+ try{
+  if(file.size>100000)throw new RangeError("Layout file too large");
+  const layout=decodeLayout(await file.text());
+  if(runEdit(()=>scene.editor.restoreLayout(layout)))editMessage("Layout imported");
+ }catch(error){editMessage(error.message,true);}
+});
+downloadButton.addEventListener("click",()=>{
+ try{
+  const blob=new Blob([encodeLayout(scene.editor.layout())],{type:"application/json"});
+  const url=URL.createObjectURL(blob),anchor=document.createElement("a");
+  anchor.href=url;anchor.download="homestead-layout.json";document.body.append(anchor);
+  try{anchor.click();}finally{anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ }catch(error){editMessage(error.message,true);}
+});
 $("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim()||!x.checkValidity()||!z.checkValidity()||!Number.isFinite(Number(x.value))||!Number.isFinite(Number(z.value)))throw new RangeError("Enter two valid coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){

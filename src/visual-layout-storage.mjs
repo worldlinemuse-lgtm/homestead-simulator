@@ -10,14 +10,21 @@ export function validateLayout(value,siteIds,types){
  }
  return structuredClone(value);
 }
-export function saveLayout(storage,layout){
+export function encodeLayout(layout){
  const raw=JSON.stringify({version:1,layout});
  if(raw.length>100000)throw new RangeError("Saved layout too large");
- storage.setItem(LAYOUT_STORAGE_KEY,raw);
+ return raw;
+}
+export function saveLayout(storage,layout){
+ storage.setItem(LAYOUT_STORAGE_KEY,encodeLayout(layout));
 }
 export function loadLayout(storage){
  const raw=storage.getItem(LAYOUT_STORAGE_KEY);
  if(raw===null)throw new Error("No saved layout");
+ return decodeLayout(raw);
+}
+export function decodeLayout(raw){
+ if(typeof raw!=="string")throw new TypeError("Layout must be JSON text");
  if(raw.length>100000)throw new RangeError("Saved layout too large");
  const data=JSON.parse(raw);
  if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).sort().join(",")!=="layout,version"||data.version!==1)throw new RangeError("Unsupported layout version");
