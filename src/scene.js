@@ -7,7 +7,7 @@ import {FARM_PERIMETER,GARDEN_PLAN,gardenBounds,fenceToGardenClearance,
   FARM_WATER_SUPPLY_ROUTE,utilityFenceClearance} from "./plot-layout.mjs";
 import {seasonalSun} from "./seasonal-sun.mjs";
 import {nativeHydraulicPickPlan} from "./native-hydraulic-controls.mjs";
-import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite,placementSweep,relocateRouteSamples} from "./visual-layout.mjs";
+import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite,placementSweep,relocateRouteSamples,placementCenterInsideSite} from "./visual-layout.mjs";
 import {nativeCoopRoofPlacement,nativeCoopGableProfile} from "./coop-roof-geometry.mjs";
 
 /**
@@ -1540,6 +1540,8 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   // Main Water equipment must actually participate in raycast selection.
   // Previously only newly edited visual props were registered as selectable.
   select(water);select(tank);select(power);select(panels);
+  canvas.tabIndex=0;
+  canvas.setAttribute("aria-label","Interactive 3D homestead. Select an object and use arrow keys for fine movement.");
   const ray=new THREE.Raycaster(),pointerMap=new Map();
   let gestureMoved=false,pinchDistance=null,pinchCenter=null;
   const dragFeedback=(message)=>{const status=document.getElementById("editStatus");if(status)status.textContent=message;};
@@ -1562,6 +1564,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(pointerMap.size===0)gestureMoved=false;
     pointerMap.set(e.pointerId,{x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,pan:e.button===1||e.button===2||e.shiftKey});
     canvas.setPointerCapture(e.pointerId);
+    if(e.pointerType==="mouse")canvas.focus({preventScroll:true});
     if(editorEnabled&&!pendingPlaceType&&pointerMap.size===1&&!pointerMap.get(e.pointerId).pan){
       const rect=canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(
@@ -1914,6 +1917,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     const obj=editableObjects.get(id);
     if(!obj||!Number.isFinite(x)||!Number.isFinite(z))
       throw new RangeError("Select an editable object and finite coordinates");
+    if(!placementCenterInsideSite(x,z))return false;
     const old=obj.root.position.clone(),before=record?visualLayout():null;
     groundEditableRoot(obj.root,x,z);
     if(!insidePlacement(obj.root,id)){
@@ -1934,6 +1938,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   function placeVisualObjectAt(type,x,z){
     if(!PROP_TYPES.includes(type)||!Number.isFinite(x)||!Number.isFinite(z))
       throw new RangeError("Choose a real visual part and finite terrain position");
+    if(!placementCenterInsideSite(x,z))throw new RangeError("Placement outside editable terrain");
     const before=visualLayout(),id="prop-"+(++serial);
     const root=freshVisualProp(type,id,x,z);
     if(!insidePlacement(root,id)){
@@ -1957,7 +1962,18 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   }
   // The original Water editor exits placement mode on Escape.
   document.addEventListener("keydown",e=>{
-    if(e.key==="Escape")cancelPlacement();
+    if(e.key==="Escape"){cancelPlacement();return;}
+    if(!editorEnabled||e.defaultPrevented||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return;
+    if(e.target?.closest?.("input,textarea,select,button,[contenteditable]"))return;
+    if(!canvas.matches(":focus"))return;
+    const delta={ArrowLeft:[-0.25,0],ArrowRight:[0.25,0],ArrowUp:[0,-0.25],ArrowDown:[0,0.25]}[e.key];
+    if(!delta)return;
+    e.preventDefault();
+    if(dragging||pendingPlaceType)return;
+    try{const item=shiftVisualObject(...delta);const obj=editableObjects.get(item.id);
+      onSelect(obj.root.userData.kind||"farm",item.label,{silentInspector:true});
+      dragFeedback("Moved "+item.label+" · "+item.x.toFixed(2)+", "+item.z.toFixed(2)+" m");
+    }catch(error){dragFeedback(error.message);}
   });
   function addVisualObject(type){
     if(!PROP_TYPES.includes(type))throw new RangeError("Invalid object replacement type");
@@ -2023,6 +2039,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   function moveSelectedTo(x,z){
     const obj=editableObjects.get(selectedEditId);
     if(!obj||!Number.isFinite(x)||!Number.isFinite(z))throw new RangeError("Invalid placement coordinates");
+    if(!placementCenterInsideSite(x,z))throw new RangeError("Placement outside editable terrain");
     const before=visualLayout(),old=obj.root.position.clone();
     if(!changedPlacement(old,{x,z}))return selectVisualObject(selectedEditId);
     // Coordinate entry and arrow controls obey the same swept collision rules as drag.

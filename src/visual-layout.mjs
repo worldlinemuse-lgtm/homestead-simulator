@@ -61,3 +61,8 @@ export function relocateRouteSamples(samples,first,last,height){
   return {x,z,y:height(x,z)+p.y-height(p.x,p.z)};
  });
 }
+
+/** Reject out-of-world centers before sampling terrain or allocating geometry. */
+export function placementCenterInsideSite(x,z){
+ return Number.isFinite(x)&&Number.isFinite(z)&&x>=-58&&x<=58&&z>=-37&&z<=36;
+}
