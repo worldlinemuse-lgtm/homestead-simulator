@@ -63,6 +63,7 @@ function refreshObjectEditor(){
  for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectOrientation",((current.angle*180/Math.PI)%360+360)%360]])if(selectionChanged||document.activeElement!==$(id))$(id).value=String((id==="objectOrientation"?Math.round(value*100)%36000:Math.round(value*100))/100);
 }
 function editMessage(message,error=false){
+ $("editStatus").setAttribute("role",error?"alert":"status");
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
 }
 let layoutEditRevision=0;
@@ -561,7 +562,7 @@ for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);}));
 }
 const applyOrientation=()=>runEdit(()=>{
- const field=$("objectOrientation");if(!field.value.trim()||!field.checkValidity())throw new RangeError("Enter an orientation from 0 to 360 degrees");
+ const field=$("objectOrientation");if(!field.value.trim()||!field.checkValidity()||!Number.isFinite(Number(field.value))||Number(field.value)<0||Number(field.value)>360)throw new RangeError("Enter an orientation from 0 to 360 degrees");
  return scene.editor.rotateTo(Number(field.value));
 });
 $("objectSetOrientation").addEventListener("click",applyOrientation);
@@ -571,6 +572,11 @@ for(const [id,apply] of [["objectOrientation",applyOrientation],["objectX",()=>$
   if(event.key==="Enter"&&!event.isComposing){event.preventDefault();apply();field.blur();refreshObjectEditor();}
  });
 }
+// Keep every existing layout action reachable by touch without changing scene geometry.
+for(const id of ["objectList","objectType","objectMoveStep","objectAngleStep","objectX","objectZ","objectOrientation","objectMoveTo","objectSetOrientation","objectLeft","objectRight","objectUp","objectDown","objectRotate","objectRotateBack","objectAdd","objectSwap","objectRemove","objectUndo","objectRedo"]){
+ const control=$(id);if(control){control.style.minHeight="44px";control.style.boxSizing="border-box";}
+}
+$("objectAngleStep").inputMode="decimal";
 const orientationField=$("objectOrientation");
 orientationField.min="0";orientationField.max="360";orientationField.step="any";
 const orientationActions=document.createElement("div");
