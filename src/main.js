@@ -43,6 +43,11 @@ function refreshObjectEditor(){
  const list=scene.editor.list(),current=scene.editor.selected();
  const sel=$("objectList"),old=sel.value;
  const selectionChanged=old!==current.id;
+ const degrees=((current.angle*180/Math.PI)%360+360)%360;
+ for(const button of document.querySelectorAll("[data-layout-orientation]")){
+  const target=Number(button.dataset.layoutOrientation);
+  button.setAttribute("aria-pressed",String(Math.min(Math.abs(degrees-target),360-Math.abs(degrees-target))<.01));
+ }
  const options=list.map(item=>[item.id,item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type)]);
  // Do not rebuild a live dropdown every simulation tick: this interrupts touch selection.
  if(sel.options.length!==options.length||options.some(([id,label],i)=>sel.options[i].value!==id||sel.options[i].textContent!==label)){
@@ -512,7 +517,7 @@ for(const [label,action] of [
  ["Save layout",()=>{saveLayout(localStorage,scene.editor.layout());editMessage("Layout saved on this device");}],
  ["Load layout",()=>runEdit(()=>scene.editor.restoreLayout(loadLayout(localStorage)))]
 ]){
- const button=document.createElement("button");button.type="button";button.textContent=label;
+ const button=document.createElement("button");button.type="button";button.textContent=label;button.style.minHeight="44px";
  button.addEventListener("click",()=>{try{action();}catch(error){editMessage(error.message,true);}});
  $("objectRedo").parentElement.append(button);
 }
@@ -523,12 +528,16 @@ const downloadButton=document.createElement("button");downloadButton.type="butto
 for(const button of [importButton,downloadButton])button.style.minHeight="44px";
 $("objectRedo").parentElement.append(importButton,downloadButton,layoutImport);
 importButton.addEventListener("click",()=>layoutImport.click());
+let layoutImportRevision=0;
 layoutImport.addEventListener("change",async()=>{
+ const request=++layoutImportRevision;
  const file=layoutImport.files?.[0];layoutImport.value="";
  if(!file)return;
  try{
   if(file.size>100000)throw new RangeError("Layout file too large");
   const layout=decodeLayout(await file.text());
+  // Reading a file is asynchronous; do not apply it after a newer import starts.
+  if(request!==layoutImportRevision)return;
   if(runEdit(()=>scene.editor.restoreLayout(layout)))editMessage("Layout imported");
  }catch(error){editMessage(error.message,true);}
 });
@@ -564,7 +573,9 @@ orientationActions.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-blo
 for(const degrees of [0,90,180,270]){
  const button=document.createElement("button");button.type="button";button.textContent=degrees+"°";
  button.style.minHeight="44px";button.style.minWidth="44px";
- button.setAttribute("aria-label","Set orientation to "+degrees+" degrees");
+ button.dataset.layoutOrientation=String(degrees);
+  button.setAttribute("aria-pressed","false");
+  button.setAttribute("aria-label","Set orientation to "+degrees+" degrees");
  button.addEventListener("click",()=>{orientationField.value=String(degrees);orientationField.blur();applyOrientation();refreshObjectEditor();});
  orientationActions.append(button);
 }
