@@ -48,6 +48,9 @@ function refreshObjectEditor(){
  const summary=`${current.label} · X ${current.x.toFixed(2)} m · Z ${current.z.toFixed(2)} m · ${heading.toFixed(1)}° · ${matches.length}/${list.length} objects`;
  if(info.textContent!==summary)info.textContent=summary;
  $("objectCancelPlace").disabled=!scene.editor.status().pendingPlaceType;
+ const pending=scene.editor.status().pendingPlaceType;
+ $("objectPlacementHint").hidden=!pending;
+ if(pending)$("objectPlacementHint").textContent="Placing "+pending+" · tap terrain or cancel";
  const options=matches.map(item=>[item.id,item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type)]);
  // Do not rebuild a live dropdown every simulation tick: this interrupts touch selection.
  if(sel.options.length!==options.length||options.some(([id,label],i)=>sel.options[i].value!==id||sel.options[i].textContent!==label)){
@@ -72,6 +75,7 @@ for(const id of ["objectX","objectZ","objectHeading"]){
  input.addEventListener("input",()=>{input.dataset.editorDirty="1";});
  input.addEventListener("keydown",e=>{
   if(e.key==="Escape"){delete input.dataset.editorDirty;input.blur();refreshObjectEditor();}
+  if(e.key==="Enter"){e.preventDefault();$(id==="objectHeading"?"objectSetHeading":"objectMoveTo").click();}
  });
 }
 function editMessage(message,error=false){
