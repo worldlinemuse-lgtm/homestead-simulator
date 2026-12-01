@@ -1,4 +1,4 @@
-import {saveLayout,loadLayout,encodeLayout,decodeLayout} from "./visual-layout-storage.mjs";
+import {LAYOUT_STORAGE_KEY,saveLayout,loadLayout,encodeLayout,decodeLayout} from "./visual-layout-storage.mjs";
 import {makeScene} from "./scene.js";
 import {installFarmNativeStudy} from "./farm-study-ui.mjs";
 import {nativeLedgerCsv} from "./native-ledger.mjs";
@@ -519,7 +519,8 @@ $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
 for(const [label,action] of [
  ["Save layout",()=>{saveLayout(localStorage,scene.editor.layout());editMessage("Layout saved on this device");}],
- ["Load layout",()=>runEdit(()=>scene.editor.restoreLayout(loadLayout(localStorage)))]
+ ["Load layout",()=>runEdit(()=>scene.editor.restoreLayout(loadLayout(localStorage)))],
+ ["Clear saved layout",()=>{if(!window.confirm("Remove the saved layout from this device? The current scene will not change."))return;localStorage.removeItem(LAYOUT_STORAGE_KEY);editMessage("Saved layout cleared; current scene unchanged");}]
 ]){
  const button=document.createElement("button");button.type="button";button.textContent=label;button.style.minHeight="44px";
  button.addEventListener("click",()=>{try{action();}catch(error){editMessage(error.message,true);}});
