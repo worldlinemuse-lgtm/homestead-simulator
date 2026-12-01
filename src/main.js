@@ -52,7 +52,7 @@ function refreshObjectEditor(){
  $("objectSwap").disabled=current.locked;
  $("objectUndo").disabled=!scene.editor.status().undoCount;
  $("objectRedo").disabled=!scene.editor.status().redoCount;
- for(const [id,value] of [["objectX",current.x],["objectZ",current.z]])if(document.activeElement!==$(id))$(id).value=String(Math.round(value*100)/100);
+ for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectHeading",((current.angle*180/Math.PI)%360+360)%360]])if(document.activeElement!==$(id))$(id).value=String(Math.round(value*100)/100);
 }
 function editMessage(message,error=false){
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
@@ -506,6 +506,13 @@ $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("ob
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
+$("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
+ const field=$("objectHeading"),heading=Number(field.value);
+ if(!field.value.trim()||!Number.isFinite(heading)||heading<0||heading>360)throw new RangeError("Heading must be 0–360 degrees");
+ const current=scene.editor.selected().angle;
+ const delta=Math.atan2(Math.sin(heading*Math.PI/180-current),Math.cos(heading*Math.PI/180-current));
+ return scene.editor.rotate(delta);
+}));
 $("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
