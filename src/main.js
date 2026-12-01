@@ -509,6 +509,10 @@ $("editMode").addEventListener("change",()=>{
  editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Layout dragging is disabled");
 });
 $("objectList").addEventListener("change",()=>runEdit(()=>scene.editor.select($("objectList").value)));
+$("objectFocus").addEventListener("click",()=>{
+ try{const item=scene.editor.focus();setInspectorOpen(false);editMessage("Centered on "+item.label);}
+ catch(e){editMessage(e.message,true);}
+});
 $("objectAdd").addEventListener("click",()=>{
  try{
   const part=scene.editor.beginPlace($("objectType").value);

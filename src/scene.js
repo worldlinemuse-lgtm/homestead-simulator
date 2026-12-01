@@ -2124,6 +2124,19 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     remove:removeVisualObject,undo:undoVisualEdit,redo:redoVisualEdit,reset:resetVisualLayout,
     moveTo:moveSelectedTo,
     layout:visualLayout,
+    focus(){
+      const root=editableObjects.get(selectedEditId)?.root;
+      if(!root)throw new RangeError('No object selected');
+      const bounds=new THREE.Box3().setFromObject(root);
+      const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
+      const radius=Math.max(1,size.length()/2);
+      const direction=toEye.clone().sub(toLook).normalize();
+      const halfFov=THREE.MathUtils.degToRad(camera.fov/2);
+      const limiting=Math.min(halfFov,Math.atan(Math.tan(halfFov)*camera.aspect));
+      const distance=Math.max(8,radius/Math.sin(limiting)*1.25);
+      trackedAnimalId=null;toLook.copy(center);toEye.copy(center).addScaledVector(direction,distance);cameraFloor(toEye);
+      return selectVisualObject(selectedEditId);
+    },
     project:id=>{
       const entry=editableObjects.get(id);
       if(!entry)throw new RangeError("Unknown site object");
