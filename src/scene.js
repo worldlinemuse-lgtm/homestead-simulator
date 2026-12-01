@@ -1890,9 +1890,17 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         (aabbOverlap(b,nativeCoopProof.portal.coop)||
          aabbOverlap(b,nativeCoopProof.portal.run)))return false;
     }else if(!footprintInsideSite(b))return false;
+    // Reserve the native animal enclosure even when its meshes are not editable.
+    // Horizontal footprints prevent elevated foundations from bypassing collisions.
+    if(id!=="garden"&&id!=="site-livestock-waterer"&&id!=="site-farm-barn"){
+      const portal=nativeCoopProof.portal;
+      if(portal&&(aabbOverlap(b,portal.coop)||aabbOverlap(b,portal.run)))return false;
+    }
     for(const [otherId,other] of editableObjects){
-      if(otherId!==id&&new THREE.Box3().setFromObject(other.root).intersectsBox(bounds3))
-        return false;
+      if(otherId===id)continue;
+      other.root.updateWorldMatrix(true,true);
+      const bounds=new THREE.Box3().setFromObject(other.root);
+      if(aabbOverlap(b,{x0:bounds.min.x,x1:bounds.max.x,z0:bounds.min.z,z1:bounds.max.z}))return false;
     }
     return true;
   }
