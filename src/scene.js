@@ -1963,16 +1963,31 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   // The original Water editor exits placement mode on Escape.
   document.addEventListener("keydown",e=>{
     if(e.key==="Escape"){cancelPlacement();return;}
-    if(!editorEnabled||e.defaultPrevented||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return;
+    if(!editorEnabled||e.defaultPrevented||e.altKey)return;
     if(e.target?.closest?.("input,textarea,select,button,[contenteditable]"))return;
     if(!canvas.matches(":focus"))return;
-    const delta={ArrowLeft:[-0.25,0],ArrowRight:[0.25,0],ArrowUp:[0,-0.25],ArrowDown:[0,0.25]}[e.key];
-    if(!delta)return;
+    if(e.ctrlKey||e.metaKey){
+      const key=e.key.toLowerCase();
+      if(key!=="z"&&key!=="y")return;
+      e.preventDefault();
+      if(dragging||pendingPlaceType)return;
+      const redo=key==="y"||e.shiftKey;
+      if(redo?redoVisualEdit():undoVisualEdit()){
+        const item=selectVisualObject(selectedEditId),obj=editableObjects.get(item.id);
+        onSelect(obj.root.userData.kind||"farm",item.label,{silentInspector:true});
+        dragFeedback(redo?"Layout change restored":"Layout change undone");
+      }
+      return;
+    }
+    const step=e.shiftKey?1:.25;
+    const delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
+    const turn=e.key.toLowerCase()==="q"?-1:e.key.toLowerCase()==="e"?1:0;
+    if(!delta&&!turn)return;
     e.preventDefault();
     if(dragging||pendingPlaceType)return;
-    try{const item=shiftVisualObject(...delta);const obj=editableObjects.get(item.id);
+    try{const item=delta?shiftVisualObject(...delta):rotateVisualObject(turn*Math.PI/(e.shiftKey?2:12));const obj=editableObjects.get(item.id);
       onSelect(obj.root.userData.kind||"farm",item.label,{silentInspector:true});
-      dragFeedback("Moved "+item.label+" · "+item.x.toFixed(2)+", "+item.z.toFixed(2)+" m");
+      dragFeedback(delta?"Moved "+item.label+" · "+item.x.toFixed(2)+", "+item.z.toFixed(2)+" m":"Rotated "+item.label+" · "+Math.round(item.angle*180/Math.PI)+"°");
     }catch(error){dragFeedback(error.message);}
   });
   function addVisualObject(type){
