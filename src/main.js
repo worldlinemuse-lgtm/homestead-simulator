@@ -40,9 +40,14 @@ function selectArea(kind,moveCamera=true){selected=kind in descriptions?kind:"ov
 function refreshObjectEditor(){
  if(!scene?.editor)return;
  const list=scene.editor.list(),current=scene.editor.selected();
- const sel=$("objectList"),old=sel.value;
+ const sel=$("objectList");
  const query=$("objectFilter").value.trim().toLowerCase();
  const matches=list.filter(item=>item.id===current.id||!query||[item.label,item.id,item.type].some(value=>String(value).toLowerCase().includes(query)));
+ const info=$("objectSelectionInfo");
+ const heading=((current.angle*180/Math.PI)%360+360)%360;
+ const summary=`${current.label} · X ${current.x.toFixed(2)} m · Z ${current.z.toFixed(2)} m · ${heading.toFixed(1)}° · ${matches.length}/${list.length} objects`;
+ if(info.textContent!==summary)info.textContent=summary;
+ $("objectCancelPlace").disabled=!scene.editor.status().pendingPlaceType;
  const options=matches.map(item=>[item.id,item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type)]);
  // Do not rebuild a live dropdown every simulation tick: this interrupts touch selection.
  if(sel.options.length!==options.length||options.some(([id,label],i)=>sel.options[i].value!==id||sel.options[i].textContent!==label)){
@@ -81,7 +86,8 @@ function runEdit(operation){
     const item=scene?.editor?.selected();
     if(item?.id)nativeMode.selectSceneAsset(item.id);
   }
-  editMessage(result?.label?"Selected "+result.label:"Visual layout updated");
+  const item=scene.editor.selected();
+  editMessage(result===false?"No further history":`${item.label} · X ${item.x.toFixed(2)} m · Z ${item.z.toFixed(2)} m`);
   redraw(activeSnapshot());
  }catch(e){editMessage(e.message,true)}
 }
@@ -518,7 +524,7 @@ $("objectFocus").addEventListener("click",()=>{
 });
 $("objectAdd").addEventListener("click",()=>{
  try{
-  const part=scene.editor.beginPlace($("objectType").value);
+  const part=scene.editor.beginPlace($("objectType").value);refreshObjectEditor();
   editMessage("Tap or click the ground to place "+part+"; Escape cancels");
   setInspectorOpen(false);
  }catch(e){editMessage(e.message,true)}
