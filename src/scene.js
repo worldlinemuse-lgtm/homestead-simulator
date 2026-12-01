@@ -1939,18 +1939,19 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     registerUndo(before);
     return selectVisualObject(id);
   }
+  function cancelPlacement(){
+    const active=Boolean(pendingPlaceType||dragging);
+    cancelDrag();pendingPlaceType=null;canvas.style.cursor="";
+    if(active){gestureMoved=true;dragFeedback("Placement cancelled");}
+    return active;
+  }
   function beginPlaceVisualObject(type){
     if(!PROP_TYPES.includes(type))throw new RangeError("Unknown part type");
     cancelDrag();pendingPlaceType=type;canvas.style.cursor="crosshair";return type;
   }
   // The original Water editor exits placement mode on Escape.
   document.addEventListener("keydown",e=>{
-    if(e.key==="Escape"&&dragging){cancelDrag();gestureMoved=true;dragFeedback("Move cancelled");}
-    if(e.key==="Escape"&&pendingPlaceType){
-      pendingPlaceType=null;canvas.style.cursor="";
-      const status=document.getElementById("editStatus");
-      if(status)status.textContent="Placement cancelled";
-    }
+    if(e.key==="Escape")cancelPlacement();
   });
   function addVisualObject(type){
     if(!PROP_TYPES.includes(type))throw new RangeError("Invalid object replacement type");
@@ -2042,17 +2043,19 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     return selectVisualObject("garden");
   }
   function undoVisualEdit(){
+    cancelPlacement();
     const prior=undoHistory.pop();if(!prior)return false;
     redoHistory.push(visualLayout());
     applyVisualLayout(prior.snapshot||prior);return true;
   }
   function redoVisualEdit(){
+    cancelPlacement();
     const next=redoHistory.pop();if(!next)return false;
     undoHistory.push(visualLayout());if(undoHistory.length>35)undoHistory.shift();
     applyVisualLayout(next);return true;
   }
   function resetVisualLayout(){
-    undoHistory.length=0;redoHistory.length=0;
+    cancelPlacement();undoHistory.length=0;redoHistory.length=0;
     applyVisualLayout({garden:{x:GARDEN_PLAN.x,z:GARDEN_PLAN.z,angle:0},
       sites:Object.fromEntries(initialSites),props:[]});
     serial=0;selectedEditId="garden";
@@ -2078,7 +2081,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       type:e.type,locked:e.locked,site:Boolean(e.site),
       x:e.root.position.x,z:e.root.position.z,angle:e.root.rotation.y})),
     selected:()=>selectVisualObject(selectedEditId),
-    select:selectVisualObject,add:addVisualObject,beginPlace:beginPlaceVisualObject,
+    select:selectVisualObject,add:addVisualObject,beginPlace:beginPlaceVisualObject,cancelPlace:cancelPlacement,
     swap:swapVisualObject,move:shiftVisualObject,rotate:rotateVisualObject,
     remove:removeVisualObject,undo:undoVisualEdit,redo:redoVisualEdit,reset:resetVisualLayout,
     moveTo:moveSelectedTo,

@@ -501,6 +501,7 @@ $("objectAdd").addEventListener("click",()=>{
   setInspectorOpen(false);
  }catch(e){editMessage(e.message,true)}
 });
+$("objectCancelPlace").addEventListener("click",()=>{scene?.editor?.cancelPlace();refreshObjectEditor();editMessage("Placement cancelled");});
 $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("objectType").value)));
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
