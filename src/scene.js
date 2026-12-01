@@ -1858,12 +1858,13 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     root.position.copy(at(x,z));root.rotation.y=angle;
     root.userData={kind:"farm",label:"Visual prop "+id,editorId:id,visualOnly:true};
     buildVisualProp(root,type);scene.add(root);
+    groundEditableRoot(root,x,z);
     editableObjects.set(id,{root,type,locked:false});
     return root;
   }
   function applyVisualLayout(layout){
-    garden.position.copy(at(layout.garden.x,layout.garden.z));
     garden.rotation.y=layout.garden.angle;
+    groundEditableRoot(garden,layout.garden.x,layout.garden.z);
     for(const [id,root] of siteRoots){
       const point=layout.sites?.[id]||initialSites.get(id);
       root.rotation.y=point.angle;groundEditableRoot(root,point.x,point.z);
@@ -1874,7 +1875,12 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       entry.root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
       editableObjects.delete(id);
     }
-    for(const prop of layout.props)freshVisualProp(prop.type,prop.id,prop.x,prop.z,prop.angle);
+    for(const prop of layout.props){
+      freshVisualProp(prop.type,prop.id,prop.x,prop.z,prop.angle);
+      const match=/^prop-(\d+)$/.exec(prop.id);
+      if(match)serial=Math.max(serial,Number(match[1]));
+    }
+    outlineSignature="";
     if(!editableObjects.has(selectedEditId))selectedEditId="garden";
   }
   function insidePlacement(root,id){
