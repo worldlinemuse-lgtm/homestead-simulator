@@ -54,3 +54,41 @@ export function editHydraulicLinkKind(draft,id,kind,core){
   draft.water=next;
   return draft;
 }
+
+/** Reconnect an existing directed source pipe, preserving all physical inventory.
+ * Endpoint IDs are exact native IDs, not scene IDs. Parallel pipes remain legal.
+ */
+export function reconnectHydraulicLink(draft,id,from,to,core){
+  const water=draft?.water;
+  if(!Array.isArray(water?.pipes)||!Array.isArray(water.parts)||
+     typeof core?.cloneWorld!=="function"||!core.PIPE)
+    throw new TypeError("Original hydraulic topology unavailable");
+  const parts=new Map();
+  for(const part of water.parts){
+    if(part.id==null||parts.has(part.id))throw new Error("Invalid native part identity");
+    parts.set(part.id,part);
+  }
+  if(from===to||!parts.has(from)||!parts.has(to))
+    throw new RangeError("Invalid native pipe endpoints");
+  const ids=new Set();
+  let selected;
+  for(const pipe of water.pipes){
+    if(pipe.id==null||ids.has(String(pipe.id)))throw new Error("Invalid native pipe identity");
+    ids.add(String(pipe.id));
+    if(String(pipe.id)===id)selected=pipe;
+  }
+  if(!selected||!Object.hasOwn(core.PIPE,selected.kind))throw new RangeError("Unknown native pipe");
+  const next=core.cloneWorld(water);
+  if(next===water||next.pipes===water.pipes||next.parts===water.parts||
+     next.pipes.some((pipe,i)=>pipe===water.pipes[i]))
+    throw new Error("Native topology clone not isolated");
+  const pipe=next.pipes.find(p=>String(p.id)===id);
+  pipe.from=from;pipe.to=to;
+  for(const edge of next.pipes){
+    if(edge.from===edge.to||!parts.has(edge.from)||!parts.has(edge.to)||
+       !Object.hasOwn(core.PIPE,edge.kind))throw new RangeError("Invalid native topology");
+  }
+  delete next._by;delete next._H;
+  draft.water=next;
+  return draft;
+}
