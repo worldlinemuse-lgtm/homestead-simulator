@@ -1,4 +1,4 @@
-import {LAYOUT_STORAGE_KEY,saveLayout,loadLayout,encodeLayout,decodeLayout} from "./visual-layout-storage.mjs";
+import {LAYOUT_STORAGE_KEY,saveLayout,loadLayout} from "./visual-layout-storage.mjs";
 import {makeScene} from "./scene.js";
 import {installFarmNativeStudy} from "./farm-study-ui.mjs";
 import {nativeLedgerCsv} from "./native-ledger.mjs";
@@ -41,15 +41,18 @@ function selectArea(kind,moveCamera=true){selected=kind in descriptions?kind:"ov
 function refreshObjectEditor(){
  if(!scene?.editor)return;
  const list=scene.editor.list(),current=scene.editor.selected();
- const sel=$("objectList"),old=sel.value;
- if(!current)return;
- const selectionChanged=old!==current.id;
- const degrees=((current.angle*180/Math.PI)%360+360)%360;
- for(const button of document.querySelectorAll("[data-layout-orientation]")){
-  const target=Number(button.dataset.layoutOrientation);
-  button.setAttribute("aria-pressed",String(Math.min(Math.abs(degrees-target),360-Math.abs(degrees-target))<.01));
- }
- const options=list.map(item=>[item.id,item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type)]);
+ const sel=$("objectList");
+ const query=$("objectFilter").value.trim().toLowerCase();
+ const matches=list.filter(item=>item.id===current.id||!query||[item.label,item.id,item.type].some(value=>String(value).toLowerCase().includes(query)));
+ const info=$("objectSelectionInfo");
+ const heading=((current.angle*180/Math.PI)%360+360)%360;
+ const summary=`${current.label} · X ${current.x.toFixed(2)} m · Z ${current.z.toFixed(2)} m · ${heading.toFixed(1)}° · ${matches.length}/${list.length} objects`;
+ if(info.textContent!==summary)info.textContent=summary;
+ $("objectCancelPlace").disabled=!scene.editor.status().pendingPlaceType;
+ const pending=scene.editor.status().pendingPlaceType;
+ $("objectPlacementHint").hidden=!pending;
+ if(pending)$("objectPlacementHint").textContent="Placing "+pending+" · tap terrain or cancel";
+ const options=matches.map(item=>[item.id,item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type)]);
  // Do not rebuild a live dropdown every simulation tick: this interrupts touch selection.
  if(sel.options.length!==options.length||options.some(([id,label],i)=>sel.options[i].value!==id||sel.options[i].textContent!==label)){
   sel.replaceChildren();
@@ -60,25 +63,38 @@ function refreshObjectEditor(){
  $("objectSwap").disabled=current.locked;
  $("objectUndo").disabled=!scene.editor.status().undoCount;
  $("objectRedo").disabled=!scene.editor.status().redoCount;
- for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectOrientation",((current.angle*180/Math.PI)%360+360)%360]])if(selectionChanged||document.activeElement!==$(id))$(id).value=String((id==="objectOrientation"?Math.round(value*100)%36000:Math.round(value*100))/100);
+ // Preserve an unfinished coordinate edit when focus moves to another field or Apply.
+ for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectHeading",((current.angle*180/Math.PI)%360+360)%360]]){
+  const input=$(id),next=String(Math.round(value*100)/100);
+  if(input.dataset.editorSelection!==current.id){
+   input.dataset.editorSelection=current.id;delete input.dataset.editorDirty;input.value=next;
+  }else if(!input.dataset.editorDirty&&document.activeElement!==input)input.value=next;
+ }
+}
+for(const id of ["objectX","objectZ","objectHeading"]){
+ const input=$(id);
+ input.addEventListener("input",()=>{input.dataset.editorDirty="1";});
+ input.addEventListener("keydown",e=>{
+  if(e.key==="Escape"){delete input.dataset.editorDirty;input.blur();refreshObjectEditor();}
+  if(e.key==="Enter"){e.preventDefault();$(id==="objectHeading"?"objectSetHeading":"objectMoveTo").click();}
+ });
 }
 function editMessage(message,error=false){
- $("editStatus").setAttribute("role",error?"alert":"status");
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
 }
-let layoutEditRevision=0;
 function runEdit(operation){
- layoutEditRevision++;
  try{
-  const result=operation();refreshObjectEditor();
+  const result=operation();
+  for(const id of ["objectX","objectZ","objectHeading"])delete $(id).dataset.editorDirty;
+  refreshObjectEditor();
   if(nativeMode){
     const item=scene?.editor?.selected();
     if(item?.id)nativeMode.selectSceneAsset(item.id);
   }
-  editMessage(result?.label?"Selected "+result.label:"Visual layout updated");
+  const item=scene.editor.selected();
+  editMessage(result===false?"No further history":`${item.label} · X ${item.x.toFixed(2)} m · Z ${item.z.toFixed(2)} m`);
   redraw(activeSnapshot());
-  return true;
- }catch(e){editMessage(e.message,true);return false;}
+ }catch(e){editMessage(e.message,true)}
 }
 function renderAsset(s){
  const target=$("assetReadout");if(!target)return;
@@ -505,94 +521,46 @@ $("editMode").addEventListener("change",()=>{
  scene?.editor?.setEditMode($("editMode").checked);
  editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Layout dragging is disabled");
 });
+$("objectFilter").addEventListener("input",refreshObjectEditor);
 $("objectList").addEventListener("change",()=>runEdit(()=>scene.editor.select($("objectList").value)));
+$("objectFocus").addEventListener("click",()=>{
+ try{const item=scene.editor.focus();setInspectorOpen(false);editMessage("Centered on "+item.label);}
+ catch(e){editMessage(e.message,true);}
+});
 $("objectAdd").addEventListener("click",()=>{
  try{
-  const part=scene.editor.beginPlace($("objectType").value);
+  const part=scene.editor.beginPlace($("objectType").value);refreshObjectEditor();
   editMessage("Tap or click the ground to place "+part+"; Escape cancels");
   setInspectorOpen(false);
  }catch(e){editMessage(e.message,true)}
 });
+$("objectCancelPlace").addEventListener("click",()=>{scene?.editor?.cancelPlace();refreshObjectEditor();editMessage("Placement cancelled");});
 $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("objectType").value)));
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
 for(const [label,action] of [
  ["Save layout",()=>{saveLayout(localStorage,scene.editor.layout());editMessage("Layout saved on this device");}],
- ["Load layout",()=>runEdit(()=>scene.editor.restoreLayout(loadLayout(localStorage)))],
- ["Clear saved layout",()=>{if(!window.confirm("Remove the saved layout from this device? The current scene will not change."))return;localStorage.removeItem(LAYOUT_STORAGE_KEY);editMessage("Saved layout cleared; current scene unchanged");}]
+ ["Load layout",()=>{const layout=loadLayout(localStorage);scene.editor.restoreLayout(layout);refreshObjectEditor();redraw(activeSnapshot());editMessage("Saved layout restored");}],
+ ["Clear saved layout",()=>{if(window.confirm("Clear the saved layout? The current scene stays unchanged.")){localStorage.removeItem(LAYOUT_STORAGE_KEY);editMessage("Saved layout cleared");}}]
 ]){
  const button=document.createElement("button");button.type="button";button.textContent=label;button.style.minHeight="44px";
- button.addEventListener("click",()=>{try{action();}catch(error){editMessage(error.message,true);}});
  $("objectRedo").parentElement.append(button);
+ button.addEventListener("click",()=>{try{action();}catch(error){editMessage(error.message,true);}});
 }
-const layoutImport=document.createElement("input");
-layoutImport.type="file";layoutImport.accept=".json,application/json";layoutImport.hidden=true;
-const importButton=document.createElement("button");importButton.type="button";importButton.textContent="Import layout";
-const downloadButton=document.createElement("button");downloadButton.type="button";downloadButton.textContent="Export layout";
-for(const button of [importButton,downloadButton])button.style.minHeight="44px";
-$("objectRedo").parentElement.append(importButton,downloadButton,layoutImport);
-importButton.addEventListener("click",()=>layoutImport.click());
-let layoutImportRevision=0;
-layoutImport.addEventListener("change",async()=>{
- const request=++layoutImportRevision;
- const editRevision=layoutEditRevision;
- const baseline=JSON.stringify(scene.editor.layout());
- const file=layoutImport.files?.[0];layoutImport.value="";
- if(!file)return;
- try{
-  if(file.size>100000)throw new RangeError("Layout file too large");
-  const layout=decodeLayout(await file.text());
-  // Reading a file is asynchronous; do not apply it after a newer import starts.
-  if(request!==layoutImportRevision)return;
-  if(editRevision!==layoutEditRevision||baseline!==JSON.stringify(scene.editor.layout()))throw new Error("Layout changed while importing; select the file again to replace it");
-  if(runEdit(()=>scene.editor.restoreLayout(layout)))editMessage("Layout imported");
- }catch(error){if(request===layoutImportRevision)editMessage(error.message,true);}
-});
-downloadButton.addEventListener("click",()=>{
- try{
-  const blob=new Blob([encodeLayout(scene.editor.layout())],{type:"application/json"});
-  const url=URL.createObjectURL(blob),anchor=document.createElement("a");
-  anchor.href=url;anchor.download="homestead-layout.json";document.body.append(anchor);
-  try{anchor.click();}finally{anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- }catch(error){editMessage(error.message,true);}
-});
-$("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim()||!x.checkValidity()||!z.checkValidity()||!Number.isFinite(Number(x.value))||!Number.isFinite(Number(z.value)))throw new RangeError("Enter two valid coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
+
+$("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
+ const field=$("objectHeading"),heading=Number(field.value);
+ if(!field.value.trim()||!Number.isFinite(heading)||heading<0||heading>360)throw new RangeError("Heading must be 0–360 degrees");
+ const current=scene.editor.selected().angle;
+ const delta=Math.atan2(Math.sin(heading*Math.PI/180-current),Math.cos(heading*Math.PI/180-current));
+ return scene.editor.rotate(delta);
+}));
+$("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);}));
 }
-const applyOrientation=()=>runEdit(()=>{
- const field=$("objectOrientation");if(!field.value.trim()||!field.checkValidity()||!Number.isFinite(Number(field.value))||Number(field.value)<0||Number(field.value)>360)throw new RangeError("Enter an orientation from 0 to 360 degrees");
- return scene.editor.rotateTo(Number(field.value));
-});
-$("objectSetOrientation").addEventListener("click",applyOrientation);
-for(const [id,apply] of [["objectOrientation",applyOrientation],["objectX",()=>$("objectMoveTo").click()],["objectZ",()=>$("objectMoveTo").click()]]){
- const field=$(id);field.inputMode="decimal";field.enterKeyHint="done";
- field.addEventListener("keydown",event=>{
-  if(event.key==="Enter"&&!event.isComposing){event.preventDefault();apply();field.blur();refreshObjectEditor();}
- });
-}
-// Keep every existing layout action reachable by touch without changing scene geometry.
-for(const id of ["objectList","objectType","objectMoveStep","objectAngleStep","objectX","objectZ","objectOrientation","objectMoveTo","objectSetOrientation","objectLeft","objectRight","objectUp","objectDown","objectRotate","objectRotateBack","objectAdd","objectSwap","objectRemove","objectUndo","objectRedo"]){
- const control=$(id);if(control){control.style.minHeight="44px";control.style.boxSizing="border-box";}
-}
-$("objectAngleStep").inputMode="decimal";
-const orientationField=$("objectOrientation");
-orientationField.min="0";orientationField.max="360";orientationField.step="any";
-const orientationActions=document.createElement("div");
-orientationActions.setAttribute("role","group");orientationActions.setAttribute("aria-label","Absolute orientation presets");
-orientationActions.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-block:6px";
-for(const degrees of [0,90,180,270]){
- const button=document.createElement("button");button.type="button";button.textContent=degrees+"°";
- button.style.minHeight="44px";button.style.minWidth="44px";
- button.dataset.layoutOrientation=String(degrees);
-  button.setAttribute("aria-pressed","false");
-  button.setAttribute("aria-label","Set orientation to "+degrees+" degrees");
- button.addEventListener("click",()=>{orientationField.value=String(degrees);orientationField.blur();applyOrientation();refreshObjectEditor();});
- orientationActions.append(button);
-}
-$("objectSetOrientation").after(orientationActions);
 for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{
    const field=$("objectAngleStep"),degrees=Number(field.value);

@@ -1,4 +1,4 @@
-import {validateLayout,absoluteRotationDelta} from "./visual-layout-storage.mjs";
+import {validateLayout} from "./visual-layout-storage.mjs";
 import * as THREE from "three";
 import {nativeFarmWorldPoses,nativeFarmComponentFootprint,FEET_TO_METRES} from "./upstream/farm-world/pose-adapter.mjs";
 import {frameDeltaSeconds,smoothAlpha,gaitPose,chickenFootPhase,chickenSwingLift,
@@ -8,7 +8,7 @@ import {FARM_PERIMETER,GARDEN_PLAN,gardenBounds,fenceToGardenClearance,
   FARM_WATER_SUPPLY_ROUTE,utilityFenceClearance} from "./plot-layout.mjs";
 import {seasonalSun} from "./seasonal-sun.mjs";
 import {nativeHydraulicPickPlan} from "./native-hydraulic-controls.mjs";
-import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite,placementSweep} from "./visual-layout.mjs";
+import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite,placementSweep,relocateRouteSamples,placementCenterInsideSite} from "./visual-layout.mjs";
 import {nativeCoopRoofPlacement,nativeCoopGableProfile} from "./coop-roof-geometry.mjs";
 
 /**
@@ -261,7 +261,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   function groundEditableRoot(root,x,z){
     root.position.copy(at(x,z));
     const support=foundationByRoot.get(root);
-    if(!support)return;
+    if(!support){if(root===panels)refitSolarSupports();return;}
     const {pad,w,d,clearance,embed,round,record,initialHeight}=support;
     const c=Math.abs(Math.cos(root.rotation.y)),s=Math.abs(Math.sin(root.rotation.y));
     const bounds=footprintBounds(x,z,round?w:w*c+d*s,round?d:w*s+d*c);
@@ -269,6 +269,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     root.position.y=top;pad.scale.y=height/initialHeight;pad.position.y=-height/2;
     Object.assign(record,{top,bottom,minTerrain:bounds.min,maxTerrain:bounds.max,minimumEmbedM:bounds.min-bottom});
     root.updateMatrixWorld(true);
+    if(root===panels)refitSolarSupports();
   }
   function mesh(geo,material,x=0,y=0,z=0,cast=true){
     const v=new THREE.Mesh(geo,material);v.position.set(x,y,z);v.castShadow=cast;v.receiveShadow=true;return v;
@@ -599,14 +600,31 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       const leg=cyl(.11,.14,support.lengthM,m.steel,dx,support.centerM,dz,8);
       mount.add(leg);
       solarSupportProof.push(support);
-      solarSupportMeshes.push({leg,rack});
+      const supportIndex=solarSupportProof.length-1;
       // Each small pad reaches below the same triangulated heightfield.
       const footTop=.23,footBottom=Math.min(-.08,floor-.24);
-      mount.add(cyl(.13,.16,footTop-footBottom,m.concrete,dx,(footTop+footBottom)/2,dz,9));
+      const foot=cyl(.13,.16,footTop-footBottom,m.concrete,dx,(footTop+footBottom)/2,dz,9);
+      mount.add(foot);
+      solarSupportMeshes.push({leg,rack,foot,mount,dx,dz,supportIndex,legHeight:support.lengthM,footHeight:footTop-footBottom});
     }
     panels.add(mount);
   }
   for(let i=0;i<4;i++)panel((i%2?3.5:-3.5),Math.floor(i/2)*5.8-3);
+  // Refit each rack support to the actual terrain after layout translation or rotation.
+  function refitSolarSupports(){
+    panels.updateWorldMatrix(true,true);
+    for(const item of solarSupportMeshes){
+      const {leg,foot,mount,dx,dz,supportIndex,legHeight,footHeight}=item;
+      const p=mount.localToWorld(new THREE.Vector3(dx,0,dz));
+      const floor=terrainY(p.x,p.z)-p.y;
+      const support=solarPostMount(dz,floor);
+      leg.scale.y=support.lengthM/legHeight;leg.position.y=support.centerM;
+      const top=.23,bottom=Math.min(-.08,floor-.24);
+      foot.scale.y=(top-bottom)/footHeight;foot.position.y=(top+bottom)/2;
+      solarSupportProof[supportIndex]=support;
+    }
+    panels.updateWorldMatrix(true,true);
+  }
   // Solar cable and AC feeders — low-profile conceptual routes, not wiring guidance.
   const routeMeshes=new Map();
   function route(nodes,material,r=.095){
@@ -1523,6 +1541,8 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   // Main Water equipment must actually participate in raycast selection.
   // Previously only newly edited visual props were registered as selectable.
   select(water);select(tank);select(power);select(panels);
+  canvas.tabIndex=0;
+  canvas.setAttribute("aria-label","Interactive 3D homestead. Select an object and use arrow keys for fine movement.");
   const ray=new THREE.Raycaster(),pointerMap=new Map();
   let gestureMoved=false,pinchDistance=null,pinchCenter=null;
   const dragFeedback=(message)=>{const status=document.getElementById("editStatus");if(status)status.textContent=message;};
@@ -1545,6 +1565,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(pointerMap.size===0)gestureMoved=false;
     pointerMap.set(e.pointerId,{x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,pan:e.button===1||e.button===2||e.shiftKey});
     canvas.setPointerCapture(e.pointerId);
+    if(e.pointerType==="mouse")canvas.focus({preventScroll:true});
     if(editorEnabled&&!pendingPlaceType&&pointerMap.size===1&&!pointerMap.get(e.pointerId).pan){
       const rect=canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(
@@ -1657,7 +1678,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
           const type=pendingPlaceType;
           const snap=v=>Math.round(v*4)/4;
           const placed=placeVisualObjectAt(type,snap(ground.point.x),snap(ground.point.z));
-          pendingPlaceType=null;onSelect("farm",placed.label,{silentInspector:true});
+          pendingPlaceType=null;canvas.style.cursor="";onSelect("farm",placed.label,{silentInspector:true});
           const status=document.getElementById("editStatus");
           if(status)status.textContent="Placed "+placed.label+". Drag to reposition; use Undo to restore.";
         }catch(err){
@@ -1732,7 +1753,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   const routedEndpoints=[[pvCable,panels,power],[pumpCable,power,water],[homeCable,power,homestead],[farmCable,power,barn],[intakeLine,null,water],[filterLine,water,water],[fillLine,water,tank],[supplyLine,tank,trough]].map(([curve,start,end])=>{
     const original=routeMeshes.get(curve).points;
     const anchor=(root,p)=>root?root.worldToLocal(p.clone()):p.clone();
-    return {curve,start,end,a:anchor(start,original[0]),b:anchor(end,original.at(-1)),signature:null};
+    return {curve,start,end,a:anchor(start,original[0]),b:anchor(end,original.at(-1)),samples:curve.getPoints(Math.max(48,Math.ceil(curve.getLength()*2))),signature:null};
   });
   function refreshUtilityRoutes(){
     for(const entry of routedEndpoints){
@@ -1742,12 +1763,32 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       entry.signature=signature;
       const route=routeMeshes.get(curve),original=route.points;
       const first=start?start.localToWorld(a.clone()):a.clone(),last=end?end.localToWorld(b.clone()):b.clone();
-      const da=first.clone().sub(original[0]),db=last.clone().sub(original.at(-1));
-      curve.points=original.map((p,i)=>{const t=i/(original.length-1);return p.clone().addScaledVector(da,1-t).addScaledVector(db,t);});
+      // Retain the original curve until equipment actually moves. Sample the
+      // full clearance profile, not just sparse control points, on relocation.
+      const unchanged=first.distanceToSquared(original[0])<1e-12&&last.distanceToSquared(original.at(-1))<1e-12;
+      curve.points=unchanged?original.map(p=>p.clone()):relocateRouteSamples(entry.samples,first,last,terrainY).map(p=>new THREE.Vector3(p.x,p.y,p.z));
       curve.updateArcLengths();
-      route.mesh.geometry.dispose();route.mesh.geometry=new THREE.TubeGeometry(curve,48,route.r,7,false);
-      for(const flow of flows)if(flow.curve===curve){flow.sheath.geometry.dispose();flow.sheath.geometry=new THREE.TubeGeometry(curve,56,["pv","pumpPower","buildingPower"].includes(flow.kind)?.119:.177,8,false);}
+      route.mesh.geometry.dispose();route.mesh.geometry=new THREE.TubeGeometry(curve,Math.max(48,curve.points.length*2),route.r,7,false);
+      for(const flow of flows)if(flow.curve===curve){flow.sheath.geometry.dispose();flow.sheath.geometry=new THREE.TubeGeometry(curve,Math.max(56,curve.points.length*2),["pv","pumpPower","buildingPower"].includes(flow.kind)?.119:.177,8,false);}
     }
+  }
+  function utilityRouteAudit(){
+    refreshUtilityRoutes();
+    return routedEndpoints.map(({curve,start,end,a,b,samples})=>{
+      const first=start?start.localToWorld(a.clone()):a.clone(),last=end?end.localToWorld(b.clone()):b.clone();
+      const points=curve.getPoints(Math.max(48,samples.length-1));
+      const original=routeMeshes.get(curve).points;
+      const moved=first.distanceToSquared(original[0])>=1e-12||last.distanceToSquared(original.at(-1))>=1e-12;
+      let minClearanceM=Infinity,maxClearanceErrorM=0;
+      for(let i=1;i<points.length-1;i++){
+        const p=points[i],q=samples[i];
+        const clearance=p.y-terrainY(p.x,p.z);
+        minClearanceM=Math.min(minClearanceM,clearance);
+        if(q)maxClearanceErrorM=Math.max(maxClearanceErrorM,Math.abs(clearance-(q.y-terrainY(q.x,q.z))));
+      }
+      return {startId:start?.userData.editorId??null,endId:end?.userData.editorId??null,moved,
+        startErrorM:points[0].distanceTo(first),endErrorM:points.at(-1).distanceTo(last),minClearanceM,maxClearanceErrorM};
+    });
   }
   // A visible, non-pickable outline identifies the exact group being edited.
   const selectionOutline=new THREE.Box3Helper(new THREE.Box3(),0x63d9ff);
@@ -1821,12 +1862,13 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     root.position.copy(at(x,z));root.rotation.y=angle;
     root.userData={kind:"farm",label:"Visual prop "+id,editorId:id,visualOnly:true};
     buildVisualProp(root,type);scene.add(root);
+    groundEditableRoot(root,x,z);
     editableObjects.set(id,{root,type,locked:false});
     return root;
   }
   function applyVisualLayout(layout){
-    garden.position.copy(at(layout.garden.x,layout.garden.z));
     garden.rotation.y=layout.garden.angle;
+    groundEditableRoot(garden,layout.garden.x,layout.garden.z);
     for(const [id,root] of siteRoots){
       const point=layout.sites?.[id]||initialSites.get(id);
       root.rotation.y=point.angle;groundEditableRoot(root,point.x,point.z);
@@ -1837,7 +1879,12 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       entry.root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
       editableObjects.delete(id);
     }
-    for(const prop of layout.props)freshVisualProp(prop.type,prop.id,prop.x,prop.z,prop.angle);
+    for(const prop of layout.props){
+      freshVisualProp(prop.type,prop.id,prop.x,prop.z,prop.angle);
+      const match=/^prop-(\d+)$/.exec(prop.id);
+      if(match)serial=Math.max(serial,Number(match[1]));
+    }
+    outlineSignature="";
     if(!editableObjects.has(selectedEditId))selectedEditId="garden";
   }
   function insidePlacement(root,id){
@@ -1853,9 +1900,17 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         (aabbOverlap(b,nativeCoopProof.portal.coop)||
          aabbOverlap(b,nativeCoopProof.portal.run)))return false;
     }else if(!footprintInsideSite(b))return false;
+    // Reserve the native animal enclosure even when its meshes are not editable.
+    // Horizontal footprints prevent elevated foundations from bypassing collisions.
+    if(id!=="garden"&&id!=="site-livestock-waterer"&&id!=="site-farm-barn"){
+      const portal=nativeCoopProof.portal;
+      if(portal&&(aabbOverlap(b,portal.coop)||aabbOverlap(b,portal.run)))return false;
+    }
     for(const [otherId,other] of editableObjects){
-      if(otherId!==id&&new THREE.Box3().setFromObject(other.root).intersectsBox(bounds3))
-        return false;
+      if(otherId===id)continue;
+      other.root.updateWorldMatrix(true,true);
+      const bounds=new THREE.Box3().setFromObject(other.root);
+      if(aabbOverlap(b,{x0:bounds.min.x,x1:bounds.max.x,z0:bounds.min.z,z1:bounds.max.z}))return false;
     }
     return true;
   }
@@ -1863,6 +1918,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     const obj=editableObjects.get(id);
     if(!obj||!Number.isFinite(x)||!Number.isFinite(z))
       throw new RangeError("Select an editable object and finite coordinates");
+    if(!placementCenterInsideSite(x,z))return false;
     const old=obj.root.position.clone(),before=record?visualLayout():null;
     groundEditableRoot(obj.root,x,z);
     if(!insidePlacement(obj.root,id)){
@@ -1883,42 +1939,78 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   function placeVisualObjectAt(type,x,z){
     if(!PROP_TYPES.includes(type)||!Number.isFinite(x)||!Number.isFinite(z))
       throw new RangeError("Choose a real visual part and finite terrain position");
+    if(!placementCenterInsideSite(x,z))throw new RangeError("Placement outside editable terrain");
     const before=visualLayout(),id="prop-"+(++serial);
     const root=freshVisualProp(type,id,x,z);
     if(!insidePlacement(root,id)){
+      canvas.style.cursor="not-allowed";
       removeSelectable(root);scene.remove(root);editableObjects.delete(id);
+      root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
       throw new RangeError("Placement overlaps equipment, fence or another part");
     }
     registerUndo(before);
     return selectVisualObject(id);
   }
+  function cancelPlacement(){
+    const active=Boolean(pendingPlaceType||dragging||pointerMap.size);
+    cancelDrag();pendingPlaceType=null;canvas.style.cursor="";
+    if(active){gestureMoved=true;dragFeedback("Placement cancelled");}
+    return active;
+  }
   function beginPlaceVisualObject(type){
     if(!PROP_TYPES.includes(type))throw new RangeError("Unknown part type");
-    pendingPlaceType=type;return type;
+    cancelPlacement();pendingPlaceType=type;canvas.style.cursor="crosshair";return type;
   }
   // The original Water editor exits placement mode on Escape.
   document.addEventListener("keydown",e=>{
-    if(e.key==="Escape"&&dragging){cancelDrag();gestureMoved=true;dragFeedback("Move cancelled");}
-    if(e.key==="Escape"&&pendingPlaceType){
-      pendingPlaceType=null;
-      const status=document.getElementById("editStatus");
-      if(status)status.textContent="Placement cancelled";
+    if(e.key==="Escape"){cancelPlacement();return;}
+    if(!editorEnabled||e.defaultPrevented||e.altKey)return;
+    if(e.target?.closest?.("input,textarea,select,button,[contenteditable]"))return;
+    if(!canvas.matches(":focus"))return;
+    if(e.ctrlKey||e.metaKey){
+      const key=e.key.toLowerCase();
+      if(key!=="z"&&key!=="y")return;
+      e.preventDefault();
+      if(dragging||pendingPlaceType)return;
+      const redo=key==="y"||e.shiftKey;
+      if(redo?redoVisualEdit():undoVisualEdit()){
+        const item=selectVisualObject(selectedEditId),obj=editableObjects.get(item.id);
+        onSelect(obj.root.userData.kind||"farm",item.label,{silentInspector:true});
+        dragFeedback(redo?"Layout change restored":"Layout change undone");
+      }
+      return;
     }
+    const step=e.shiftKey?1:.25;
+    const delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
+    const turn=e.key.toLowerCase()==="q"?-1:e.key.toLowerCase()==="e"?1:0;
+    if(!delta&&!turn)return;
+    e.preventDefault();
+    if(dragging||pendingPlaceType)return;
+    try{const item=delta?shiftVisualObject(...delta):rotateVisualObject(turn*Math.PI/(e.shiftKey?2:12));const obj=editableObjects.get(item.id);
+      onSelect(obj.root.userData.kind||"farm",item.label,{silentInspector:true});
+      dragFeedback(delta?"Moved "+item.label+" · "+item.x.toFixed(2)+", "+item.z.toFixed(2)+" m":"Rotated "+item.label+" · "+Math.round(item.angle*180/Math.PI)+"°");
+    }catch(error){dragFeedback(error.message);}
   });
   function addVisualObject(type){
+    cancelPlacement();
     if(!PROP_TYPES.includes(type))throw new RangeError("Invalid object replacement type");
-    const before=visualLayout();
-    const id="prop-"+(++serial);
-    const x=7+(serial%4)*3.5,z=25+Math.floor(serial/4)*3;
-    const root=freshVisualProp(type,id,x,z);
-    if(!insidePlacement(root,id)){
-      removeSelectable(root);scene.remove(root);editableObjects.delete(id);
-      root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
-      throw new RangeError("No free space at the proposed placement");
+    const before=visualLayout(),id="prop-"+(++serial);
+    const root=freshVisualProp(type,id,7,25);
+    // Search a bounded grid rather than failing at the first occupied slot.
+    for(let z=25;z>=-33;z-=3.5){
+      for(let x=7;x<=54;x+=3.5){
+        groundEditableRoot(root,x,z);
+        if(insidePlacement(root,id)){
+          registerUndo(before);return selectVisualObject(id);
+        }
+      }
     }
-    registerUndo(before);return selectVisualObject(id);
+    removeSelectable(root);scene.remove(root);editableObjects.delete(id);
+    root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
+    throw new RangeError("No free space found; choose a location manually");
   }
   function swapVisualObject(type){
+    cancelPlacement();
     if(!PROP_TYPES.includes(type))throw new RangeError("Invalid replacement");
     const obj=editableObjects.get(selectedEditId);
     if(!obj||obj.locked)throw new RangeError("Native equipment cannot be replaced by a decorative prop");
@@ -1926,18 +2018,22 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     const prev=obj.type;
     if(prev===type)return selectVisualObject(selectedEditId);
     buildVisualProp(obj.root,type);obj.type=type;outlineSignature="";
+    groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
     if(!insidePlacement(obj.root,selectedEditId)){
       buildVisualProp(obj.root,prev);obj.type=prev;
+      groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
+      outlineSignature="";
       throw new RangeError("Replacement would collide with another object");
     }
     registerUndo(before);
     return selectVisualObject(selectedEditId);
   }
   function rotateVisualObject(delta){
+    cancelPlacement();
     if(!Number.isFinite(delta))throw new RangeError("Invalid rotation");
     const obj=editableObjects.get(selectedEditId);
     if(!obj)throw new RangeError("No object selected");
-    if(Math.abs(delta% (2*Math.PI))<1e-7)return selectVisualObject(selectedEditId);
+    if(Math.abs(delta)<1e-7)return selectVisualObject(selectedEditId);
     const before=visualLayout(),prior=obj.root.rotation.y;
     const sweep=Math.sign(delta)*Math.min(Math.abs(delta),Math.PI*2);
     const steps=Math.max(1,Math.ceil(Math.abs(sweep)/(Math.PI/36)));
@@ -1949,9 +2045,9 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         throw new RangeError("Rotation blocked by surrounding equipment or terrain");
       }
     }
-    obj.root.rotation.y=prior+delta;
+    obj.root.rotation.y=Math.atan2(Math.sin(prior+delta%(2*Math.PI)),Math.cos(prior+delta%(2*Math.PI)));
     groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
-    registerUndo(before);
+    if(Math.abs(delta%(2*Math.PI))>=1e-7)registerUndo(before);
     return selectVisualObject(selectedEditId);
   }
   function shiftVisualObject(dx,dz){
@@ -1960,8 +2056,10 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     return moveSelectedTo(obj.root.position.x+dx,obj.root.position.z+dz);
   }
   function moveSelectedTo(x,z){
+    cancelPlacement();
     const obj=editableObjects.get(selectedEditId);
     if(!obj||!Number.isFinite(x)||!Number.isFinite(z))throw new RangeError("Invalid placement coordinates");
+    if(!placementCenterInsideSite(x,z))throw new RangeError("Placement outside editable terrain");
     const before=visualLayout(),old=obj.root.position.clone();
     if(!changedPlacement(old,{x,z}))return selectVisualObject(selectedEditId);
     // Coordinate entry and arrow controls obey the same swept collision rules as drag.
@@ -1979,6 +2077,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     return selectVisualObject(selectedEditId);
   }
   function removeVisualObject(){
+    cancelPlacement();
     const obj=editableObjects.get(selectedEditId);
     if(!obj||obj.locked)throw new RangeError("Cannot remove original engine equipment");
     registerUndo();removeSelectable(obj.root);scene.remove(obj.root);
@@ -1988,11 +2087,13 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     return selectVisualObject("garden");
   }
   function undoVisualEdit(){
+    cancelPlacement();
     const prior=undoHistory.pop();if(!prior)return false;
     redoHistory.push(visualLayout());
     applyVisualLayout(prior.snapshot||prior);return true;
   }
   function redoVisualEdit(){
+    cancelPlacement();
     const next=redoHistory.pop();if(!next)return false;
     undoHistory.push(visualLayout());if(undoHistory.length>35)undoHistory.shift();
     applyVisualLayout(next);return true;
@@ -2019,7 +2120,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     return selectVisualObject(selectedEditId);
   }
   function resetVisualLayout(){
-    undoHistory.length=0;redoHistory.length=0;
+    cancelPlacement();undoHistory.length=0;redoHistory.length=0;
     applyVisualLayout({garden:{x:GARDEN_PLAN.x,z:GARDEN_PLAN.z,angle:0},
       sites:Object.fromEntries(initialSites),props:[]});
     serial=0;selectedEditId="garden";
@@ -2045,11 +2146,24 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       type:e.type,locked:e.locked,site:Boolean(e.site),
       x:e.root.position.x,z:e.root.position.z,angle:e.root.rotation.y})),
     selected:()=>selectVisualObject(selectedEditId),
-    select:selectVisualObject,add:addVisualObject,beginPlace:beginPlaceVisualObject,
-    swap:swapVisualObject,move:shiftVisualObject,rotate:rotateVisualObject,rotateTo:degrees=>rotateVisualObject(absoluteRotationDelta(editableObjects.get(selectedEditId).root.rotation.y,degrees)),
+    select:selectVisualObject,add:addVisualObject,beginPlace:beginPlaceVisualObject,cancelPlace:cancelPlacement,
+    swap:swapVisualObject,move:shiftVisualObject,rotate:rotateVisualObject,
     remove:removeVisualObject,undo:undoVisualEdit,redo:redoVisualEdit,reset:resetVisualLayout,
     moveTo:moveSelectedTo,
     layout:visualLayout,restoreLayout:restoreSavedLayout,
+    focus(){
+      const root=editableObjects.get(selectedEditId)?.root;
+      if(!root)throw new RangeError('No object selected');
+      const bounds=new THREE.Box3().setFromObject(root);
+      const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
+      const radius=Math.max(1,size.length()/2);
+      const direction=toEye.clone().sub(toLook).normalize();
+      const halfFov=THREE.MathUtils.degToRad(camera.fov/2);
+      const limiting=Math.min(halfFov,Math.atan(Math.tan(halfFov)*camera.aspect));
+      const distance=Math.max(8,radius/Math.sin(limiting)*1.25);
+      trackedAnimalId=null;toLook.copy(center);toEye.copy(center).addScaledVector(direction,distance);cameraFloor(toEye);
+      return selectVisualObject(selectedEditId);
+    },
     project:id=>{
       const entry=editableObjects.get(id);
       if(!entry)throw new RangeError("Unknown site object");
@@ -2326,6 +2440,8 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       for(let k=0;k<s.ears.length;k++)
         s.ears[k].rotation.z=active?Math.sin(phase*.54+k)*.07:0;
     }
+    // Rebuild changed routes before positioning particles, so both use the same path this frame.
+    refreshUtilityRoutes();
     const e=data?.last?.energy,w=data?.last?.water;
     for(const f of flows){
       const amount=flowAmount(f.kind,e,w);
@@ -2351,7 +2467,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       ring.material.opacity=.23*(1-u);
     }
     if(playing&&m.creek.map)m.creek.map.offset.y=(m.creek.map.offset.y+dt*.012)%1;
-    refreshUtilityRoutes();updateSelectionOutline();renderer.render(scene,camera);
+    updateSelectionOutline();renderer.render(scene,camera);
   }
 
   function facadeProbe(parent,front,solidX,solidY){
@@ -2450,6 +2566,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     },resize(){const r=canvas.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix()},
     dispose(){disposed=true;observer.disconnect();renderer.dispose();scene.traverse(obj=>{if(obj.geometry)obj.geometry.dispose()})},
     stats(){return {animals:agents.children.length,paths:flows.length,view,meshes:selectable.length,playing,
+      utilityRoutes:utilityRouteAudit(),
       solarBatteryPickable:selectable.includes(batteryBox),
       solarBatteryPickTarget:(()=>{
        // Project the actual displayed model for desktop/mobile raycast acceptance.

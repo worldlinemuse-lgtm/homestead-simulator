@@ -46,3 +46,23 @@ export function placementSweep(from,to,maxStep=.25){
  if(n>1024)throw new RangeError("Placement sweep exceeds site");
  return Array.from({length:n},(_,i)=>({x:from.x+(to.x-from.x)*(i+1)/n,z:from.z+(to.z-from.z)*(i+1)/n}));
 }
+
+/** Sample a relocated route against the actual heightfield, preserving its
+ * original signed clearance profile, including deliberately buried sections. */
+export function relocateRouteSamples(samples,first,last,height){
+ if(samples.length<2)throw new RangeError("Route needs two endpoints");
+ const a=samples[0],b=samples.at(-1);
+ return samples.map((p,i)=>{
+  if(i===0)return {...first};
+  if(i===samples.length-1)return {...last};
+  const t=i/(samples.length-1);
+  const x=p.x+(first.x-a.x)*(1-t)+(last.x-b.x)*t;
+  const z=p.z+(first.z-a.z)*(1-t)+(last.z-b.z)*t;
+  return {x,z,y:height(x,z)+p.y-height(p.x,p.z)};
+ });
+}
+
+/** Reject out-of-world centers before sampling terrain or allocating geometry. */
+export function placementCenterInsideSite(x,z){
+ return Number.isFinite(x)&&Number.isFinite(z)&&x>=-58&&x<=58&&z>=-37&&z<=36;
+}

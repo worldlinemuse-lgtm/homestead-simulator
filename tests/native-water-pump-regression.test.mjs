@@ -34,14 +34,22 @@ test('fully powered configured pumps retain their own pressure; unmetered pump r
   assert.notEqual(result.state,state);
 });
 
-test('brownout suppresses every pump and full power restores configured pressure next minute',()=>{
+test('partial power runs only fully allocated pumps and recovery restores all configured pressure',()=>{
   const {state,observed,step}=fixture();
   const brownout=step({minute:0,requestedWh:10,deliveredWh:9,state});
-  assert.equal(brownout.native.pumpEnabled,false);
-  for(const pressure of observed) assert.deepEqual(pressure,[0,0,0]);
+  assert.equal(brownout.native.pumpEnabled,true);
+  assert.deepEqual(brownout.native.pumpAllocations,[
+    {id:'a',requestedWh:5,servedWh:5,unservedWh:0,enabled:true},
+    {id:'b',requestedWh:5,servedWh:4,unservedWh:1,enabled:false}
+  ]);
+  for(const pressure of observed) assert.deepEqual(pressure,[40,0,0]);
   assert.deepEqual(brownout.state.parts.map(p=>p.params.psi),[40,25,99]);
   observed.length=0;
-  const recovered=step({minute:1,requestedWh:10,deliveredWh:10,state:brownout.state});
+  const blackout=step({minute:1,requestedWh:10,deliveredWh:0,state:brownout.state});
+  assert.equal(blackout.native.pumpEnabled,false);
+  for(const pressure of observed) assert.deepEqual(pressure,[0,0,0]);
+  observed.length=0;
+  const recovered=step({minute:2,requestedWh:10,deliveredWh:10,state:blackout.state});
   assert.equal(recovered.native.pumpEnabled,true);
   for(const pressure of observed) assert.deepEqual(pressure,[40,25,0]);
 });
