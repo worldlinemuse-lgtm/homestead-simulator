@@ -919,6 +919,55 @@ try:
             assert abs(after["x"]-placed["x"])>.25 or abs(after["z"]-placed["z"])>.25,(placed,after)
             assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
             page.locator("#inspectBtn").click()
+            checkpoint("editor:inventory-search-and-cancel")
+            page.locator("#objectList").select_option(placed["id"])
+            inventory_before=page.evaluate("""() => ({
+                layout:window.HomesteadApp.editList(),
+                editor:window.HomesteadApp.edit(),
+                model:JSON.stringify(window.HomesteadApp.snapshot())
+            })""")
+            inventory=inventory_before["layout"]
+            selected=next(x for x in inventory if x["id"]==placed["id"])
+            target=next(x for x in inventory if x["id"]!=selected["id"] and
+                        x["id"].lower() not in " ".join(str(selected[k]).lower() for k in ("id","label","type")))
+            def assert_inventory(query, selected_id):
+                expected=page.evaluate("""([query,id]) => {
+                    const list=window.HomesteadApp.editList(), item=list.find(x=>x.id===id);
+                    const matches=list.filter(x=>x.id===id||!query||
+                        [x.label,x.id,x.type].some(v=>String(v).toLowerCase().includes(query)));
+                    const heading=((item.angle*180/Math.PI)%360+360)%360;
+                    return {ids:matches.map(x=>x.id),summary:
+                        `${item.label} · X ${item.x.toFixed(2)} m · Z ${item.z.toFixed(2)} m · ${heading.toFixed(1)}° · ${matches.length}/${list.length} objects`};
+                }""",[query,selected_id])
+                assert page.locator("#objectList option").evaluate_all("opts=>opts.map(o=>o.value)")==expected["ids"]
+                assert page.locator("#objectList").input_value()==selected_id
+                assert page.locator("#objectSelectionInfo").inner_text()==expected["summary"]
+                assert page.evaluate("window.HomesteadApp.edit().selectedId")==selected_id
+            assert_inventory("",selected["id"])
+            page.locator("#objectFilter").fill("zz-no-such-object-qa")
+            assert_inventory("zz-no-such-object-qa",selected["id"])
+            assert page.locator("#objectList option").count()==1
+            query=target["id"].lower()
+            page.locator("#objectFilter").fill(query)
+            assert_inventory(query,selected["id"])
+            page.locator("#objectList").select_option(target["id"])
+            assert_inventory(query,target["id"])
+            page.locator("#objectFilter").fill("")
+            assert_inventory("",target["id"])
+            page.locator("#objectList").select_option(selected["id"])
+            assert_inventory("",selected["id"])
+            assert page.locator("#objectCancelPlace").is_disabled()
+            page.locator("#objectAdd").click()
+            assert page.locator("#inspector").is_hidden()
+            page.locator("#inspectBtn").click()
+            assert page.locator("#objectCancelPlace").is_enabled()
+            page.locator("#objectCancelPlace").click()
+            assert page.locator("#objectCancelPlace").is_disabled()
+            assert not page.evaluate("window.HomesteadApp.edit().pendingPlaceType")
+            assert page.evaluate("window.HomesteadApp.editList()")==inventory
+            assert page.evaluate("window.HomesteadApp.edit().undoCount")==inventory_before["editor"]["undoCount"]
+            assert page.evaluate("window.HomesteadApp.edit().redoCount")==inventory_before["editor"]["redoCount"]
+            assert page.evaluate("JSON.stringify(window.HomesteadApp.snapshot())")==inventory_before["model"]
             # Center the selected object using the actual inspector button.
             checkpoint("editor:center-camera-selection")
             page.locator("#objectList").select_option(placed["id"])
