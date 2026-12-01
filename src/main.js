@@ -52,14 +52,29 @@ function refreshObjectEditor(){
  $("objectSwap").disabled=current.locked;
  $("objectUndo").disabled=!scene.editor.status().undoCount;
  $("objectRedo").disabled=!scene.editor.status().redoCount;
- for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectHeading",((current.angle*180/Math.PI)%360+360)%360]])if(document.activeElement!==$(id))$(id).value=String(Math.round(value*100)/100);
+ // Preserve an unfinished coordinate edit when focus moves to another field or Apply.
+ for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectHeading",((current.angle*180/Math.PI)%360+360)%360]]){
+  const input=$(id),next=String(Math.round(value*100)/100);
+  if(input.dataset.editorSelection!==current.id){
+   input.dataset.editorSelection=current.id;delete input.dataset.editorDirty;input.value=next;
+  }else if(!input.dataset.editorDirty&&document.activeElement!==input)input.value=next;
+ }
+}
+for(const id of ["objectX","objectZ","objectHeading"]){
+ const input=$(id);
+ input.addEventListener("input",()=>{input.dataset.editorDirty="1";});
+ input.addEventListener("keydown",e=>{
+  if(e.key==="Escape"){delete input.dataset.editorDirty;input.blur();refreshObjectEditor();}
+ });
 }
 function editMessage(message,error=false){
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
 }
 function runEdit(operation){
  try{
-  const result=operation();refreshObjectEditor();
+  const result=operation();
+  for(const id of ["objectX","objectZ","objectHeading"])delete $(id).dataset.editorDirty;
+  refreshObjectEditor();
   if(nativeMode){
     const item=scene?.editor?.selected();
     if(item?.id)nativeMode.selectSceneAsset(item.id);
