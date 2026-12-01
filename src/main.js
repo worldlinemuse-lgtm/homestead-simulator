@@ -519,10 +519,30 @@ for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);}));
 }
-$("objectSetOrientation").addEventListener("click",()=>runEdit(()=>{
- const field=$("objectOrientation");if(!field.value.trim())throw new RangeError("Enter an orientation");
+const applyOrientation=()=>runEdit(()=>{
+ const field=$("objectOrientation");if(!field.value.trim()||!field.checkValidity())throw new RangeError("Enter an orientation from 0 to 360 degrees");
  return scene.editor.rotateTo(Number(field.value));
-}));
+});
+$("objectSetOrientation").addEventListener("click",applyOrientation);
+for(const [id,apply] of [["objectOrientation",applyOrientation],["objectX",()=>$("objectMoveTo").click()],["objectZ",()=>$("objectMoveTo").click()]]){
+ const field=$(id);field.inputMode="decimal";field.enterKeyHint="done";
+ field.addEventListener("keydown",event=>{
+  if(event.key==="Enter"&&!event.isComposing){event.preventDefault();apply();field.blur();refreshObjectEditor();}
+ });
+}
+const orientationField=$("objectOrientation");
+orientationField.min="0";orientationField.max="360";orientationField.step="any";
+const orientationActions=document.createElement("div");
+orientationActions.setAttribute("role","group");orientationActions.setAttribute("aria-label","Absolute orientation presets");
+orientationActions.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-block:6px";
+for(const degrees of [0,90,180,270]){
+ const button=document.createElement("button");button.type="button";button.textContent=degrees+"°";
+ button.style.minHeight="44px";button.style.minWidth="44px";
+ button.setAttribute("aria-label","Set orientation to "+degrees+" degrees");
+ button.addEventListener("click",()=>{orientationField.value=String(degrees);applyOrientation();refreshObjectEditor();});
+ orientationActions.append(button);
+}
+$("objectSetOrientation").after(orientationActions);
 for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{
    const field=$("objectAngleStep"),degrees=Number(field.value);
