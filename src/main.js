@@ -42,6 +42,7 @@ function refreshObjectEditor(){
  if(!scene?.editor)return;
  const list=scene.editor.list(),current=scene.editor.selected();
  const sel=$("objectList"),old=sel.value;
+ const selectionChanged=old!==current.id;
  const options=list.map(item=>[item.id,item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type)]);
  // Do not rebuild a live dropdown every simulation tick: this interrupts touch selection.
  if(sel.options.length!==options.length||options.some(([id,label],i)=>sel.options[i].value!==id||sel.options[i].textContent!==label)){
@@ -53,7 +54,7 @@ function refreshObjectEditor(){
  $("objectSwap").disabled=current.locked;
  $("objectUndo").disabled=!scene.editor.status().undoCount;
  $("objectRedo").disabled=!scene.editor.status().redoCount;
- for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectOrientation",((current.angle*180/Math.PI)%360+360)%360]])if(document.activeElement!==$(id))$(id).value=String(Math.round(value*100)/100);
+ for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectOrientation",((current.angle*180/Math.PI)%360+360)%360]])if(selectionChanged||document.activeElement!==$(id))$(id).value=String(Math.round(value*100)/100);
 }
 function editMessage(message,error=false){
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
@@ -67,7 +68,8 @@ function runEdit(operation){
   }
   editMessage(result?.label?"Selected "+result.label:"Visual layout updated");
   redraw(activeSnapshot());
- }catch(e){editMessage(e.message,true)}
+  return true;
+ }catch(e){editMessage(e.message,true);return false;}
 }
 function renderAsset(s){
  const target=$("assetReadout");if(!target)return;
@@ -511,10 +513,10 @@ for(const [label,action] of [
  ["Load layout",()=>runEdit(()=>scene.editor.restoreLayout(loadLayout(localStorage)))]
 ]){
  const button=document.createElement("button");button.type="button";button.textContent=label;
- button.addEventListener("click",()=>{try{action();}catch(error){editMessage(error.message);}});
+ button.addEventListener("click",()=>{try{action();}catch(error){editMessage(error.message,true);}});
  $("objectRedo").parentElement.append(button);
 }
-$("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
+$("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim()||!x.checkValidity()||!z.checkValidity()||!Number.isFinite(Number(x.value))||!Number.isFinite(Number(z.value)))throw new RangeError("Enter two valid coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);}));
@@ -539,7 +541,7 @@ for(const degrees of [0,90,180,270]){
  const button=document.createElement("button");button.type="button";button.textContent=degrees+"°";
  button.style.minHeight="44px";button.style.minWidth="44px";
  button.setAttribute("aria-label","Set orientation to "+degrees+" degrees");
- button.addEventListener("click",()=>{orientationField.value=String(degrees);applyOrientation();refreshObjectEditor();});
+ button.addEventListener("click",()=>{orientationField.value=String(degrees);orientationField.blur();applyOrientation();refreshObjectEditor();});
  orientationActions.append(button);
 }
 $("objectSetOrientation").after(orientationActions);
