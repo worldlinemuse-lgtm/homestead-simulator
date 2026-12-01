@@ -41,7 +41,9 @@ function refreshObjectEditor(){
  if(!scene?.editor)return;
  const list=scene.editor.list(),current=scene.editor.selected();
  const sel=$("objectList"),old=sel.value;
- const options=list.map(item=>[item.id,item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type)]);
+ const query=$("objectFilter").value.trim().toLowerCase();
+ const matches=list.filter(item=>item.id===current.id||!query||[item.label,item.id,item.type].some(value=>String(value).toLowerCase().includes(query)));
+ const options=matches.map(item=>[item.id,item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type)]);
  // Do not rebuild a live dropdown every simulation tick: this interrupts touch selection.
  if(sel.options.length!==options.length||options.some(([id,label],i)=>sel.options[i].value!==id||sel.options[i].textContent!==label)){
   sel.replaceChildren();
@@ -508,6 +510,7 @@ $("editMode").addEventListener("change",()=>{
  scene?.editor?.setEditMode($("editMode").checked);
  editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Layout dragging is disabled");
 });
+$("objectFilter").addEventListener("input",refreshObjectEditor);
 $("objectList").addEventListener("change",()=>runEdit(()=>scene.editor.select($("objectList").value)));
 $("objectFocus").addEventListener("click",()=>{
  try{const item=scene.editor.focus();setInspectorOpen(false);editMessage("Centered on "+item.label);}
