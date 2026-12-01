@@ -26,3 +26,31 @@ export function nativeHydraulicPickPlan(parts){
     label:type==="pump_sky"?"Water pressure pump":"Reverse-osmosis treatment stage"}))
     .sort((a,b)=>a.type.localeCompare(b.type)||a.id.localeCompare(b.id));
 }
+
+/** Change an existing source pipe's material without resetting hydraulic inventory.
+ * The original solver owns resistance, adapters and flow on the next minute.
+ */
+export function editHydraulicLinkKind(draft,id,kind,core){
+  const water=draft?.water;
+  if(!Array.isArray(water?.pipes)||!Array.isArray(water.parts)||!core?.PIPE||
+     typeof core.cloneWorld!=="function")throw new TypeError("Original hydraulic topology unavailable");
+  if(typeof id!=="string"||!id.trim()||typeof kind!=="string"||!Object.hasOwn(core.PIPE,kind))
+    throw new RangeError("Invalid native pipe identity or kind");
+  const ids=new Set();
+  for(const pipe of water.pipes){
+    if(pipe.id==null||ids.has(String(pipe.id)))throw new Error("Duplicate or missing native pipe identity");
+    ids.add(String(pipe.id));
+  }
+  const matches=water.pipes.filter(pipe=>String(pipe.id)===id);
+  if(matches.length!==1)throw new RangeError("Unknown native pipe");
+  const pipe=matches[0];
+  if(pipe.from===pipe.to||!water.parts.some(part=>part.id===pipe.from)||!water.parts.some(part=>part.id===pipe.to))
+    throw new Error("Invalid native pipe endpoints");
+  const next=core.cloneWorld(water);
+  if(next===water||next.pipes===water.pipes)throw new Error("Native topology clone not isolated");
+  next.pipes.find(p=>String(p.id)===id).kind=kind;
+  // Invalidate only derived solver caches; all physical state and counters survive.
+  delete next._by;delete next._H;
+  draft.water=next;
+  return draft;
+}

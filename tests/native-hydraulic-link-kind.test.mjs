@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {editHydraulicLinkKind} from "../src/native-hydraulic-controls.mjs";
+import {createRequire} from "node:module";
+const require=createRequire(import.meta.url);
+const core=require("../vendor/water-engine.js");
+test("source pipe kind edit preserves all inventory and rejects invalid edits atomically",()=>{
+ const water=core.buildPreset("A");
+ const draft={clockMinute:60,storedWaterL:12,water};
+ const before=core.cloneWorld(water);
+ const id=String(water.pipes[1].id);
+ assert.throws(()=>editHydraulicLinkKind(draft,id,"invalid",core));
+ assert.deepEqual(draft.water,before);
+ editHydraulicLinkKind(draft,id,"tube",core);
+ const expected=core.cloneWorld(before);
+ expected.pipes[1].kind="tube";
+ assert.deepEqual(draft.water,expected);
+ assert.deepEqual(water,before);
+ assert.equal(draft.storedWaterL,12);
+ assert.equal(draft.clockMinute,60);
+});
