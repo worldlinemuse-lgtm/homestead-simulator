@@ -1951,14 +1951,14 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     return selectVisualObject(id);
   }
   function cancelPlacement(){
-    const active=Boolean(pendingPlaceType||dragging);
+    const active=Boolean(pendingPlaceType||dragging||pointerMap.size);
     cancelDrag();pendingPlaceType=null;canvas.style.cursor="";
     if(active){gestureMoved=true;dragFeedback("Placement cancelled");}
     return active;
   }
   function beginPlaceVisualObject(type){
     if(!PROP_TYPES.includes(type))throw new RangeError("Unknown part type");
-    cancelDrag();pendingPlaceType=type;canvas.style.cursor="crosshair";return type;
+    cancelPlacement();pendingPlaceType=type;canvas.style.cursor="crosshair";return type;
   }
   // The original Water editor exits placement mode on Escape.
   document.addEventListener("keydown",e=>{
@@ -1991,6 +1991,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     }catch(error){dragFeedback(error.message);}
   });
   function addVisualObject(type){
+    cancelPlacement();
     if(!PROP_TYPES.includes(type))throw new RangeError("Invalid object replacement type");
     const before=visualLayout(),id="prop-"+(++serial);
     const root=freshVisualProp(type,id,7,25);
@@ -2008,6 +2009,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     throw new RangeError("No free space found; choose a location manually");
   }
   function swapVisualObject(type){
+    cancelPlacement();
     if(!PROP_TYPES.includes(type))throw new RangeError("Invalid replacement");
     const obj=editableObjects.get(selectedEditId);
     if(!obj||obj.locked)throw new RangeError("Native equipment cannot be replaced by a decorative prop");
@@ -2026,6 +2028,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     return selectVisualObject(selectedEditId);
   }
   function rotateVisualObject(delta){
+    cancelPlacement();
     if(!Number.isFinite(delta))throw new RangeError("Invalid rotation");
     const obj=editableObjects.get(selectedEditId);
     if(!obj)throw new RangeError("No object selected");
@@ -2052,6 +2055,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     return moveSelectedTo(obj.root.position.x+dx,obj.root.position.z+dz);
   }
   function moveSelectedTo(x,z){
+    cancelPlacement();
     const obj=editableObjects.get(selectedEditId);
     if(!obj||!Number.isFinite(x)||!Number.isFinite(z))throw new RangeError("Invalid placement coordinates");
     if(!placementCenterInsideSite(x,z))throw new RangeError("Placement outside editable terrain");
@@ -2072,6 +2076,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     return selectVisualObject(selectedEditId);
   }
   function removeVisualObject(){
+    cancelPlacement();
     const obj=editableObjects.get(selectedEditId);
     if(!obj||obj.locked)throw new RangeError("Cannot remove original engine equipment");
     registerUndo();removeSelectable(obj.root);scene.remove(obj.root);
