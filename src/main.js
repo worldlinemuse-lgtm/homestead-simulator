@@ -42,6 +42,7 @@ function refreshObjectEditor(){
  if(!scene?.editor)return;
  const list=scene.editor.list(),current=scene.editor.selected();
  const sel=$("objectList"),old=sel.value;
+ if(!current)return;
  const selectionChanged=old!==current.id;
  const degrees=((current.angle*180/Math.PI)%360+360)%360;
  for(const button of document.querySelectorAll("[data-layout-orientation]")){
@@ -59,12 +60,14 @@ function refreshObjectEditor(){
  $("objectSwap").disabled=current.locked;
  $("objectUndo").disabled=!scene.editor.status().undoCount;
  $("objectRedo").disabled=!scene.editor.status().redoCount;
- for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectOrientation",((current.angle*180/Math.PI)%360+360)%360]])if(selectionChanged||document.activeElement!==$(id))$(id).value=String(Math.round(value*100)/100);
+ for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectOrientation",((current.angle*180/Math.PI)%360+360)%360]])if(selectionChanged||document.activeElement!==$(id))$(id).value=String((id==="objectOrientation"?Math.round(value*100)%36000:Math.round(value*100))/100);
 }
 function editMessage(message,error=false){
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
 }
+let layoutEditRevision=0;
 function runEdit(operation){
+ layoutEditRevision++;
  try{
   const result=operation();refreshObjectEditor();
   if(nativeMode){
@@ -531,6 +534,8 @@ importButton.addEventListener("click",()=>layoutImport.click());
 let layoutImportRevision=0;
 layoutImport.addEventListener("change",async()=>{
  const request=++layoutImportRevision;
+ const editRevision=layoutEditRevision;
+ const baseline=JSON.stringify(scene.editor.layout());
  const file=layoutImport.files?.[0];layoutImport.value="";
  if(!file)return;
  try{
@@ -538,8 +543,9 @@ layoutImport.addEventListener("change",async()=>{
   const layout=decodeLayout(await file.text());
   // Reading a file is asynchronous; do not apply it after a newer import starts.
   if(request!==layoutImportRevision)return;
+  if(editRevision!==layoutEditRevision||baseline!==JSON.stringify(scene.editor.layout()))throw new Error("Layout changed while importing; select the file again to replace it");
   if(runEdit(()=>scene.editor.restoreLayout(layout)))editMessage("Layout imported");
- }catch(error){editMessage(error.message,true);}
+ }catch(error){if(request===layoutImportRevision)editMessage(error.message,true);}
 });
 downloadButton.addEventListener("click",()=>{
  try{
