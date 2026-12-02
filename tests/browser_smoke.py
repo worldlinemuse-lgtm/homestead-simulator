@@ -994,6 +994,34 @@ try:
             page.locator("#objectType").select_option("barrel")
             page.locator("#objectSwap").click()
             assert page.evaluate("window.HomesteadApp.editList().filter(x => x.id.startsWith('prop-')).at(-1).type")=="barrel"
+            checkpoint("editor:independent-coordinate-heading-drafts")
+            draft_before=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            draft_x=page.locator("#objectX")
+            draft_z=page.locator("#objectZ")
+            draft_heading=page.locator("#objectHeading")
+            # Preserve deliberately unsubmitted coordinates across a heading submission.
+            draft_x.fill(str(round(draft_before["x"]+0.25, 2)))
+            draft_z.fill(str(round(draft_before["z"], 2)))
+            xy_draft=(draft_x.input_value(),draft_z.input_value())
+            heading_value=(draft_before["angle"]*180/3.141592653589793+15)%360
+            draft_heading.fill(str(round(heading_value, 1)))
+            page.locator("#objectSetHeading").click()
+            turned=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            assert abs(turned["x"]-draft_before["x"])<1e-8 and abs(turned["z"]-draft_before["z"])<1e-8
+            assert abs(turned["angle"]-draft_before["angle"])>0.1
+            assert (draft_x.input_value(),draft_z.input_value())==xy_draft
+            # Coordinate submission must likewise leave the independent heading draft alone.
+            draft_heading.fill(str(round((heading_value+30)%360,1)))
+            pending_heading=draft_heading.input_value()
+            page.locator("#objectMoveTo").click()
+            moved=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            assert abs(moved["x"]-float(xy_draft[0]))<0.011 and abs(moved["z"]-float(xy_draft[1]))<0.011,(turned,moved)
+            assert abs(moved["angle"]-turned["angle"])<1e-8
+            assert draft_heading.input_value()==pending_heading
+            assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
+            page.locator("#objectUndo").click()
+            page.locator("#objectUndo").click()
+            assert page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])==draft_before
             checkpoint("editor:keyboard-history-and-field-isolation")
             def history_state():
                 return page.evaluate("""() => {
