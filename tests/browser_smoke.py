@@ -1014,6 +1014,19 @@ try:
             for shortcut in ("Control+z","Meta+z","Control+Shift+z","Meta+Shift+z","Control+y"):
                 page.keyboard.press(shortcut)
                 assert history_state()==swapped,shortcut
+            checkpoint("editor:disabled-mutation-controls")
+            page.locator("#editMode").uncheck()
+            for control in ("objectAdd","objectSwap","objectRemove","objectUndo",
+                            "objectRedo","objectMoveTo","objectSetHeading","objectLeft",
+                            "objectRight","objectUp","objectDown","objectRotate","objectRotateBack"):
+                assert page.locator("#"+control).is_disabled(),control
+            page.locator("#world").focus()
+            for shortcut in ("Control+z","Meta+z","Control+Shift+z","Control+y",
+                             "ArrowLeft","ArrowRight","ArrowUp","ArrowDown"):
+                page.keyboard.press(shortcut)
+                assert history_state()==swapped,shortcut
+            page.locator("#editMode").check()
+            assert history_state()==swapped
             # Explicitly scope the shortcut to the focusable world canvas.
             page.locator("#world").focus()
             assert page.evaluate("document.activeElement.id")== "world"
