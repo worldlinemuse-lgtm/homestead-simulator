@@ -84,7 +84,10 @@ function editMessage(message,error=false){
 function runEdit(operation){
  try{
   const result=operation();
-  for(const id of ["objectX","objectZ","objectHeading"])delete $(id).dataset.editorDirty;
+  // Successful Enter submission must refresh even the still-focused input.
+  for(const id of ["objectX","objectZ","objectHeading"]){
+   const input=$(id);delete input.dataset.editorDirty;delete input.dataset.editorSelection;
+  }
   refreshObjectEditor();
   if(nativeMode){
     const item=scene?.editor?.selected();
@@ -521,6 +524,21 @@ $("editMode").addEventListener("change",()=>{
  editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Layout dragging is disabled");
 });
 $("objectFilter").addEventListener("input",refreshObjectEditor);
+ // Keyboard history shortcuts are scoped to the layout editor or canvas;
+ // never intercept native text editing, browser shortcuts or unrelated tools.
+ document.addEventListener("keydown",e=>{
+  if(e.defaultPrevented||e.altKey||!(e.ctrlKey||e.metaKey)||!scene?.editor)return;
+  const target=e.target;
+  if(target?.closest?.("input,textarea,select,[contenteditable=true]"))return;
+  if(!target?.closest?.("#objectEditor,#world"))return;
+  const key=e.key.toLowerCase();
+  if(key!=="z"&&key!=="y")return;
+  const redo=key==="y"||e.shiftKey;
+  const state=scene.editor.status();
+  if(redo?!state.redoCount:!state.undoCount)return;
+  e.preventDefault();runEdit(()=>redo?scene.editor.redo():scene.editor.undo());
+ });
+
 $("objectList").addEventListener("change",()=>runEdit(()=>scene.editor.select($("objectList").value)));
 $("objectFocus").addEventListener("click",()=>{
  try{const item=scene.editor.focus();setInspectorOpen(false);editMessage("Centered on "+item.label);}
