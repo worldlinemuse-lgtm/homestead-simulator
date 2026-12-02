@@ -78,8 +78,8 @@ for(const id of ["objectX","objectZ","objectHeading"]){
  const input=$(id);
  input.addEventListener("input",()=>{input.dataset.editorDirty="1";$("objectDiscardDraft").disabled=false;});
  input.addEventListener("keydown",e=>{
-  if(e.key==="Escape"){e.stopPropagation();delete input.dataset.editorDirty;input.blur();refreshObjectEditor();}
-  if(e.key==="Enter"){e.preventDefault();$(id==="objectHeading"?"objectSetHeading":"objectMoveTo").click();}
+  if(e.key==="Escape"){e.preventDefault();e.stopPropagation();delete input.dataset.editorDirty;delete input.dataset.editorSelection;input.blur();refreshObjectEditor();}
+  if(e.key==="Enter"){e.preventDefault();e.stopPropagation();$(id==="objectHeading"?"objectSetHeading":"objectMoveTo").click();}
  });
 }
 $("objectDiscardDraft").addEventListener("click",()=>{
