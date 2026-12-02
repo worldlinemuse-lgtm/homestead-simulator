@@ -58,10 +58,12 @@ function refreshObjectEditor(){
   for(const [id,label] of options){const opt=document.createElement("option");opt.value=id;opt.textContent=label;sel.append(opt);}
  }
  if(sel.value!==current.id)sel.value=current.id;
- $("objectRemove").disabled=current.locked;
- $("objectSwap").disabled=current.locked;
- $("objectUndo").disabled=!scene.editor.status().undoCount;
- $("objectRedo").disabled=!scene.editor.status().redoCount;
+ const state=scene.editor.status(),disabled=!state.enabled;
+ $("objectRemove").disabled=disabled||current.locked;
+ $("objectSwap").disabled=disabled||current.locked;
+ $("objectUndo").disabled=disabled||!state.undoCount;
+ $("objectRedo").disabled=disabled||!state.redoCount;
+ for(const id of ["objectAdd","objectMoveTo","objectSetHeading","objectLeft","objectRight","objectUp","objectDown","objectRotate","objectRotateBack"])$(id).disabled=disabled;
  // Preserve an unfinished coordinate edit when focus moves to another field or Apply.
  for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectHeading",((current.angle*180/Math.PI)%360+360)%360]]){
   const input=$(id),next=String(Math.round(value*100)/100);
@@ -521,6 +523,7 @@ $("closeInspector").addEventListener("click",()=>setInspectorOpen(false));
 $("editMode").checked=true;
 $("editMode").addEventListener("change",()=>{
  scene?.editor?.setEditMode($("editMode").checked);
+ refreshObjectEditor();
  editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Layout dragging is disabled");
 });
 $("objectFilter").addEventListener("input",refreshObjectEditor);
