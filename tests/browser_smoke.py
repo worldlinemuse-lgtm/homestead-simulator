@@ -994,7 +994,113 @@ try:
             page.locator("#objectType").select_option("barrel")
             page.locator("#objectSwap").click()
             assert page.evaluate("window.HomesteadApp.editList().filter(x => x.id.startsWith('prop-')).at(-1).type")=="barrel"
+            checkpoint("editor:independent-coordinate-heading-drafts")
+            draft_before=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            draft_x=page.locator("#objectX")
+            draft_z=page.locator("#objectZ")
+            draft_heading=page.locator("#objectHeading")
+            # Preserve deliberately unsubmitted coordinates across a heading submission.
+            draft_x.fill(str(round(draft_before["x"]+0.25, 2)))
+            draft_z.fill(str(round(draft_before["z"], 2)))
+            xy_draft=(draft_x.input_value(),draft_z.input_value())
+            heading_value=(draft_before["angle"]*180/3.141592653589793+15)%360
+            draft_heading.fill(str(round(heading_value, 1)))
+            page.locator("#objectSetHeading").click()
+            turned=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            assert abs(turned["x"]-draft_before["x"])<1e-8 and abs(turned["z"]-draft_before["z"])<1e-8
+            assert abs(turned["angle"]-draft_before["angle"])>0.1
+            assert (draft_x.input_value(),draft_z.input_value())==xy_draft
+            # Coordinate submission must likewise leave the independent heading draft alone.
+            draft_heading.fill(str(round((heading_value+30)%360,1)))
+            pending_heading=draft_heading.input_value()
+            page.locator("#objectMoveTo").click()
+            moved=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            assert abs(moved["x"]-float(xy_draft[0]))<0.011 and abs(moved["z"]-float(xy_draft[1]))<0.011,(turned,moved)
+            assert abs(moved["angle"]-turned["angle"])<1e-8
+            assert draft_heading.input_value()==pending_heading
+            assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
             page.locator("#objectUndo").click()
+            page.locator("#objectUndo").click()
+            assert page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])==draft_before
+            checkpoint("editor:incremental-edits-preserve-independent-drafts")
+            discard=page.locator("#objectDiscardDraft")
+            read_item=lambda: page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            page.locator("#objectMoveStep").select_option("0.25")
+            draft_heading.fill("123")
+            page.locator("#objectRight").click()
+            nudged=read_item()
+            assert abs(nudged["x"]-draft_before["x"]-0.25)<1e-8
+            assert abs(nudged["z"]-draft_before["z"])<1e-8
+            assert abs(nudged["angle"]-draft_before["angle"])<1e-8
+            assert draft_heading.input_value()=="123"
+            assert discard.is_enabled()
+            draft_x.fill(str(round(nudged["x"]+0.25,2)))
+            draft_z.fill(str(round(nudged["z"],2)))
+            pending_xy=(draft_x.input_value(),draft_z.input_value())
+            page.locator("#objectAngleStep").fill("15")
+            page.locator("#objectRotate").click()
+            rotated=read_item()
+            assert abs(rotated["x"]-nudged["x"])<1e-8 and abs(rotated["z"]-nudged["z"])<1e-8
+            assert abs(rotated["angle"]-nudged["angle"])>0.1
+            assert (draft_x.input_value(),draft_z.input_value())==pending_xy
+            assert discard.is_enabled()
+            other=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id!==id).id",placed["id"])
+            page.locator("#objectList").select_option(other)
+            assert discard.is_disabled()
+            page.locator("#objectList").select_option(placed["id"])
+            assert discard.is_disabled()
+            assert read_item()==rotated
+            page.locator("#objectUndo").click()
+            page.locator("#objectUndo").click()
+            assert read_item()==draft_before
+            assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
+            checkpoint("editor:keyboard-history-and-field-isolation")
+            def history_state():
+                return page.evaluate("""() => {
+                    const app=window.HomesteadApp,e=app.edit();
+                    return {layout:app.editList(),undo:e.undoCount,redo:e.redoCount,
+                            selected:e.selectedId,model:JSON.stringify(app.snapshot())};
+                }""")
+            swapped=history_state()
+            # A real focused coordinate field must retain native editing shortcuts.
+            field=page.locator("#objectX")
+            field.focus()
+            for shortcut in ("Control+z","Meta+z","Control+Shift+z","Meta+Shift+z","Control+y"):
+                page.keyboard.press(shortcut)
+                assert history_state()==swapped,shortcut
+            # Outside the editor, history shortcuts must not mutate the model.
+            page.evaluate("document.activeElement.blur()")
+            assert page.evaluate("document.activeElement === document.body")
+            for shortcut in ("Control+z","Meta+z","Control+Shift+z","Meta+Shift+z","Control+y"):
+                page.keyboard.press(shortcut)
+                assert history_state()==swapped,shortcut
+            checkpoint("editor:disabled-mutation-controls")
+            page.locator("#editMode").uncheck()
+            for control in ("objectAdd","objectSwap","objectRemove","objectUndo",
+                            "objectRedo","objectMoveTo","objectSetHeading","objectLeft",
+                            "objectRight","objectUp","objectDown","objectRotate","objectRotateBack"):
+                assert page.locator("#"+control).is_disabled(),control
+            page.locator("#world").focus()
+            for shortcut in ("Control+z","Meta+z","Control+Shift+z","Control+y",
+                             "ArrowLeft","ArrowRight","ArrowUp","ArrowDown"):
+                page.keyboard.press(shortcut)
+                assert history_state()==swapped,shortcut
+            page.locator("#editMode").check()
+            assert history_state()==swapped
+            # Explicitly scope the shortcut to the focusable world canvas.
+            page.locator("#world").focus()
+            assert page.evaluate("document.activeElement.id")== "world"
+            page.keyboard.press("Control+z")
+            undone=history_state()
+            assert undone["undo"]==swapped["undo"]-1
+            assert undone["redo"]==swapped["redo"]+1
+            assert undone["model"]==swapped["model"]
+            assert next(x for x in undone["layout"] if x["id"]==placed["id"])["type"]=="compost"
+            for redo,undo in (("Control+Shift+z","Meta+z"),("Meta+Shift+z","Control+z"),("Control+y","Control+z")):
+                page.keyboard.press(redo)
+                assert history_state()==swapped,redo
+                page.keyboard.press(undo)
+                assert history_state()==undone,undo
             assert page.evaluate("window.HomesteadApp.editList().filter(x => x.id.startsWith('prop-')).at(-1).type")=="compost"
             page.locator("#objectUndo").click()
             restored=page.evaluate("(id) => window.HomesteadApp.editList().find(x => x.id===id)",placed["id"])

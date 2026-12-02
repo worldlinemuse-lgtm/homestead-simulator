@@ -1,5 +1,5 @@
 // Source-native controls for existing hydraulic parts. No duplicate physics.
-const RULES=Object.freeze({pump_sky:Object.freeze({psi:[0,100,"Pressure (psi)"]}),ro:Object.freeze({drain:[0,10,"Reject-water ratio"]})});
+const RULES=Object.freeze({pump_sky:Object.freeze({psi:[0,100,"Pressure (psi)"]}),pump_vevor:Object.freeze({psi:[0,100,"Pressure (psi)"]}),pump_chapin:Object.freeze({psi:[0,100,"Pressure (psi)"]}),valve:Object.freeze({open:[0,100,"Valve opening (%)"]}),ballv:Object.freeze({open:[0,100,"Valve opening (%)"]}),ro:Object.freeze({drain:[0,10,"Reject-water ratio"]})});
 export function hydraulicControls(world){
   const parts=world?.water?.parts;
   if(!Array.isArray(parts))return [];
@@ -23,7 +23,7 @@ export function editHydraulicPart(draft,id,key,value){
 export function nativeHydraulicPickPlan(parts){
   const fields=hydraulicControls({water:{parts}});
   return fields.map(({id,type,key})=>({id,type,key,
-    label:type==="pump_sky"?"Water pressure pump":"Reverse-osmosis treatment stage"}))
+    label:type.startsWith("pump_")?"Water pressure pump":type==="ro"?"Reverse-osmosis treatment stage":"Water valve"}))
     .sort((a,b)=>a.type.localeCompare(b.type)||a.id.localeCompare(b.id));
 }
 
@@ -123,6 +123,48 @@ export function editHydraulicLinkInventory(draft, operation, link, core){
   for(const p of next.pipes){
     if(p.from===p.to||!parts.has(p.from)||!parts.has(p.to)||!Object.hasOwn(core.PIPE,p.kind))
       throw new RangeError("Invalid native topology");
+  }
+  delete next._by;delete next._H;
+  draft.water=next;
+  return draft;
+}
+
+/** Add an empty original component or remove an empty, disconnected component.
+ * Never silently create or discard liquid or reset existing treatment state.
+ */
+export function editHydraulicPartInventory(draft,operation,part,core){
+  const water=draft?.water;
+  if(!Array.isArray(water?.parts)||!Array.isArray(water.pipes)||
+     !core?.DEF||!core.PIPE||typeof core.mkPart!=="function"||
+     typeof core.cloneWorld!=="function")throw new TypeError("Original hydraulic component factory unavailable");
+  if(!["add","remove"].includes(operation)||typeof part?.id!=="string"||!part.id.trim())
+    throw new RangeError("Invalid component inventory operation");
+  const ids=new Set();
+  for(const item of [...water.parts,...water.pipes]){
+    if(typeof item.id!=="string"||!item.id.trim()||ids.has(item.id))
+      throw new Error("Invalid native hydraulic identity");
+    ids.add(item.id);
+  }
+  const existing=water.parts.find(p=>p.id===part.id);
+  if(operation==="add"&&(ids.has(part.id)||!Object.hasOwn(core.DEF,part.type)||
+     !Number.isFinite(part.x)||!Number.isFinite(part.z)))
+    throw new RangeError("Invalid new native component");
+  if(operation==="remove"&&(!existing||existing.rt?.vol!==0||
+     water.pipes.some(p=>p.from===part.id||p.to===part.id)))
+    throw new RangeError("Disconnect and empty the native component before removal");
+  const next=core.cloneWorld(water);
+  if(next===water||next.parts===water.parts||next.pipes===water.pipes||
+     next.parts.some((p,i)=>p===water.parts[i]))throw new Error("Native topology clone not isolated");
+  if(operation==="add"){
+    const created=core.mkPart(part.type,part.x,part.z,{id:part.id,params:{init:0}});
+    if(created?.id!==part.id||created.type!==part.type||created.rt?.vol!==0)
+      throw new Error("Original component factory did not create empty inventory");
+    next.parts.push(created);
+  }else next.parts=next.parts.filter(p=>p.id!==part.id);
+  const endpoints=new Set(next.parts.map(p=>p.id));
+  for(const pipe of next.pipes){
+    if(pipe.from===pipe.to||!endpoints.has(pipe.from)||!endpoints.has(pipe.to)||
+       !Object.hasOwn(core.PIPE,pipe.kind))throw new RangeError("Invalid native topology");
   }
   delete next._by;delete next._H;
   draft.water=next;

@@ -13,7 +13,7 @@
  */
 import {exchangeNativeHour} from "./native-minute-exchange.mjs";
 import {createOriginalSolarMinuteStep,captureOriginalSolarState} from "./native-solar-minute.mjs";
-import {createOriginalWaterMinuteStep} from "./native-water-minute.mjs";
+import {createOriginalWaterMinuteStep,isNativePump} from "./native-water-minute.mjs";
 import {createOriginalFarmMinuteStep,initialOriginalFarmMinuteState,
   originalFarmDemandPerMinute} from "./native-farm-minute.mjs";
 
@@ -57,7 +57,7 @@ export function createOriginalCoupledHour({
     if (!state || !state.farm || !state.water) throw new TypeError("Native Farm/Water world state required");
     // Source Water component pressure is authoritative. A 3D pump edit changes
     // this native part, not a separate illustrative PSI number.
-    const parts=state.water.parts.filter(p=>p.type==="pump_sky" && (!pumpId || String(p.id)===pumpId));
+    const parts=state.water.parts.filter(p=>isNativePump(p) && (!pumpId || String(p.id)===pumpId));
     if(pumpId && !parts.length) throw new Error("Configured Water pump missing");
     const pumps=parts.map(p=>({id:String(p.id),psi:validate("Native Water pump pressure PSI",p.params?.psi ?? pumpPressurePsi)}));
     const settings=state.operatingSettings ?? {};

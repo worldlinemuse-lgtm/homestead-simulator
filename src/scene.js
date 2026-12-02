@@ -2147,6 +2147,24 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       x:e.root.position.x,z:e.root.position.z,angle:e.root.rotation.y})),
     selected:()=>selectVisualObject(selectedEditId),
     select:selectVisualObject,add:addVisualObject,beginPlace:beginPlaceVisualObject,cancelPlace:cancelPlacement,
+    duplicate(){
+      cancelPlacement();
+      const source=editableObjects.get(selectedEditId);
+      if(!source||source.locked)throw new RangeError("Only placed props can be duplicated");
+      const before=visualLayout(),id="prop-"+(++serial),p=source.root.position;
+      const root=freshVisualProp(source.type,id,p.x,p.z,source.root.rotation.y);
+      for(let radius=1;radius<=12;radius++){
+        for(let i=0;i<16;i++){
+          const angle=i*Math.PI/8,x=Math.round((p.x+radius*Math.cos(angle))*4)/4,z=Math.round((p.z+radius*Math.sin(angle))*4)/4;
+          if(!placementCenterInsideSite(x,z))continue;
+          groundEditableRoot(root,x,z);
+          if(insidePlacement(root,id)){registerUndo(before);return selectVisualObject(id);}
+        }
+      }
+      removeSelectable(root);scene.remove(root);editableObjects.delete(id);
+      root.traverse(o=>{if(o.geometry)o.geometry.dispose()});
+      throw new RangeError("No free space near the selected prop");
+    },
     swap:swapVisualObject,move:shiftVisualObject,rotate:rotateVisualObject,
     remove:removeVisualObject,undo:undoVisualEdit,redo:redoVisualEdit,reset:resetVisualLayout,
     moveTo:moveSelectedTo,

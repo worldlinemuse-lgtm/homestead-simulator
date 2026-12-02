@@ -59,10 +59,13 @@ function refreshObjectEditor(){
   for(const [id,label] of options){const opt=document.createElement("option");opt.value=id;opt.textContent=label;sel.append(opt);}
  }
  if(sel.value!==current.id)sel.value=current.id;
- $("objectRemove").disabled=current.locked;
- $("objectSwap").disabled=current.locked;
- $("objectUndo").disabled=!scene.editor.status().undoCount;
- $("objectRedo").disabled=!scene.editor.status().redoCount;
+ const state=scene.editor.status(),disabled=!state.enabled;
+ $("objectRemove").disabled=disabled||current.locked;
+ $("objectSwap").disabled=disabled||current.locked;
+ $("objectDuplicate").disabled=disabled||current.locked;
+ $("objectUndo").disabled=disabled||!state.undoCount;
+ $("objectRedo").disabled=disabled||!state.redoCount;
+ for(const id of ["objectAdd","objectMoveTo","objectSetHeading","objectLeft","objectRight","objectUp","objectDown","objectRotate","objectRotateBack"])$(id).disabled=disabled;
  // Preserve an unfinished coordinate edit when focus moves to another field or Apply.
  for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectHeading",((current.angle*180/Math.PI)%360+360)%360]]){
   const input=$(id),next=String(Math.round(value*100)/100);
@@ -70,22 +73,33 @@ function refreshObjectEditor(){
    input.dataset.editorSelection=current.id;delete input.dataset.editorDirty;input.value=next;
   }else if(!input.dataset.editorDirty&&document.activeElement!==input)input.value=next;
  }
+ $("objectDiscardDraft").disabled=!["objectX","objectZ","objectHeading"].some(id=>$(id).dataset.editorDirty);
 }
 for(const id of ["objectX","objectZ","objectHeading"]){
  const input=$(id);
- input.addEventListener("input",()=>{input.dataset.editorDirty="1";});
+ input.addEventListener("input",()=>{input.dataset.editorDirty="1";$("objectDiscardDraft").disabled=false;});
  input.addEventListener("keydown",e=>{
-  if(e.key==="Escape"){delete input.dataset.editorDirty;input.blur();refreshObjectEditor();}
-  if(e.key==="Enter"){e.preventDefault();$(id==="objectHeading"?"objectSetHeading":"objectMoveTo").click();}
+  if(e.key==="Escape"){e.preventDefault();e.stopPropagation();delete input.dataset.editorDirty;delete input.dataset.editorSelection;input.blur();refreshObjectEditor();}
+  if(e.key==="Enter"){e.preventDefault();e.stopPropagation();$(id==="objectHeading"?"objectSetHeading":"objectMoveTo").click();}
  });
 }
+$("objectDiscardDraft").addEventListener("click",()=>{
+ for(const id of ["objectX","objectZ","objectHeading"]){const field=$(id);delete field.dataset.editorDirty;delete field.dataset.editorSelection;}
+ refreshObjectEditor();editMessage("Coordinate edits discarded; layout unchanged");
+});
 function editMessage(message,error=false){
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
 }
-function runEdit(operation){
+function runEdit(operation,appliedFields=null){
  try{
+  const previousId=scene.editor.selected().id;
   const result=operation();
-  for(const id of ["objectX","objectZ","objectHeading"])delete $(id).dataset.editorDirty;
+  // Applying coordinates must not discard a separate unfinished heading (or vice versa).
+  const fields=previousId!==scene.editor.selected().id||appliedFields===null
+    ?["objectX","objectZ","objectHeading"]:appliedFields;
+  for(const id of fields){
+   const input=$(id);delete input.dataset.editorDirty;delete input.dataset.editorSelection;
+  }
   refreshObjectEditor();
   if(nativeMode){
     const item=scene?.editor?.selected();
@@ -519,9 +533,25 @@ $("closeInspector").addEventListener("click",()=>setInspectorOpen(false));
 $("editMode").checked=true;
 $("editMode").addEventListener("change",()=>{
  scene?.editor?.setEditMode($("editMode").checked);
+ refreshObjectEditor();
  editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Layout dragging is disabled");
 });
 $("objectFilter").addEventListener("input",refreshObjectEditor);
+ // Keyboard history shortcuts are scoped to the layout editor or canvas;
+ // never intercept native text editing, browser shortcuts or unrelated tools.
+ document.addEventListener("keydown",e=>{
+  if(e.defaultPrevented||e.repeat||e.altKey||!(e.ctrlKey||e.metaKey)||!scene?.editor?.status().enabled)return;
+  const target=e.target;
+  if(target?.closest?.("input,textarea,select,[contenteditable]:not([contenteditable=false])"))return;
+  if(!target?.closest?.("#objectEditor,#world"))return;
+  const key=e.key.toLowerCase();
+  if(key!=="z"&&key!=="y")return;
+  const redo=key==="y"||e.shiftKey;
+  const state=scene.editor.status();
+  if(redo?!state.redoCount:!state.undoCount)return;
+  e.preventDefault();runEdit(()=>redo?scene.editor.redo():scene.editor.undo());
+ });
+
 $("objectList").addEventListener("change",()=>runEdit(()=>scene.editor.select($("objectList").value)));
 $("objectFocus").addEventListener("click",()=>{
  try{const item=scene.editor.focus();setInspectorOpen(false);editMessage("Centered on "+item.label);}
@@ -536,6 +566,7 @@ $("objectAdd").addEventListener("click",()=>{
 });
 $("objectCancelPlace").addEventListener("click",()=>{scene?.editor?.cancelPlace();refreshObjectEditor();editMessage("Placement cancelled");});
 $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("objectType").value)));
+$("objectDuplicate").addEventListener("click",()=>runEdit(()=>scene.editor.duplicate()));
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
@@ -555,11 +586,11 @@ $("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
  const current=scene.editor.selected().angle;
  const delta=Math.atan2(Math.sin(heading*Math.PI/180-current),Math.cos(heading*Math.PI/180-current));
  return scene.editor.rotate(delta);
-}));
-$("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
+},["objectHeading"]));
+$("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));},["objectX","objectZ"]));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
- $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);}));
+ $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);},["objectX","objectZ"]));
 }
 for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{
@@ -567,7 +598,7 @@ for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
    if(!field.value.trim()||!Number.isFinite(degrees)||degrees<1||degrees>180)
      throw new RangeError("Rotation increment must be 1–180 degrees");
    return scene.editor.rotate(direction*degrees*Math.PI/180);
- }));
+ },["objectHeading"]));
 }
 for(const [id,out,key,fn] of [["cloud","cloudOut","cloudTransmittance",x=>fmt(x*100,0)+"%"],["houseLoad","houseLoadOut","backgroundLoadW",x=>fmt(x,0)+" W"],["pumpLoad","pumpLoadOut","pumpElectricalW",x=>fmt(x,0)+" W"],["pumpPressure","pumpPressureOut","pumpPressurePsi",x=>fmt(x,0)+" psi"]]){
  $(id).addEventListener("input",()=>{
