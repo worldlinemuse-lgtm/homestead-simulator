@@ -1,5 +1,5 @@
 // Source-native controls for existing hydraulic parts. No duplicate physics.
-const RULES=Object.freeze({pump_sky:Object.freeze({psi:[0,100,"Pressure (psi)"]}),ro:Object.freeze({drain:[0,10,"Reject-water ratio"]})});
+const RULES=Object.freeze({pump_sky:Object.freeze({psi:[0,100,"Pressure (psi)"]}),pump_vevor:Object.freeze({psi:[0,100,"Pressure (psi)"]}),pump_chapin:Object.freeze({psi:[0,100,"Pressure (psi)"]}),valve:Object.freeze({open:[0,100,"Valve opening (%)"]}),ballv:Object.freeze({open:[0,100,"Valve opening (%)"]}),ro:Object.freeze({drain:[0,10,"Reject-water ratio"]})});
 export function hydraulicControls(world){
   const parts=world?.water?.parts;
   if(!Array.isArray(parts))return [];
@@ -23,7 +23,7 @@ export function editHydraulicPart(draft,id,key,value){
 export function nativeHydraulicPickPlan(parts){
   const fields=hydraulicControls({water:{parts}});
   return fields.map(({id,type,key})=>({id,type,key,
-    label:type==="pump_sky"?"Water pressure pump":"Reverse-osmosis treatment stage"}))
+    label:type.startsWith("pump_")?"Water pressure pump":type==="ro"?"Reverse-osmosis treatment stage":"Water valve"}))
     .sort((a,b)=>a.type.localeCompare(b.type)||a.id.localeCompare(b.id));
 }
 

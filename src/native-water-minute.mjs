@@ -9,6 +9,7 @@
  * enabled only if the minute's full electrical allocation is delivered.
  * Gravity-fed flows remain governed by the original hydraulic solver.
  */
+export const isNativePump = part => ["pump_sky","pump_vevor","pump_chapin"].includes(part?.type);
 const EPS = 1e-7;
 const validate = (name, x) => {
   if (!Number.isFinite(x) || x < 0) throw new RangeError(name + " must be finite and nonnegative");
@@ -43,10 +44,10 @@ export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId, pu
     if (!world || world === state || !Array.isArray(world.parts))
       throw new Error("Original Water engine did not isolate state");
     const before = validate("cumulative native water production", world.produced);
-    const configured = pumps ?? [{id:pumpId ?? String(world.parts.find(p=>p.type==="pump_sky")?.id),psi:pumpPressurePsi}];
+    const configured = pumps ?? [{id:pumpId ?? String(world.parts.find(p=>isNativePump(p))?.id),psi:pumpPressurePsi}];
     const active = configured.map(config=>{
       const part=world.parts.find(p=>String(p.id)===config.id);
-      if(!part || part.type!=="pump_sky" || !part.params) throw new Error("Original Water pump identity missing or not a pump_sky");
+      if(!part || !isNativePump(part) || !part.params) throw new Error("Original Water pump identity missing or not a source pump");
       return {part,psi:config.psi,id:config.id,requestedWh:config.requestedWh};
     });
     const explicit=active.every(p=>p.requestedWh!==undefined);
@@ -65,7 +66,7 @@ export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId, pu
     if(Math.abs(pumpAllocations.reduce((s,p)=>s+p.servedWh,0)-deliveredWh)>EPS) throw new Error("Pump allocation mismatch");
     const pumpEnabled=pumpAllocations.some(p=>p.enabled);
     // Unmetered pumps must never generate pressure.
-    const excluded=world.parts.filter(p=>p.type==="pump_sky"&&!active.some(a=>a.part===p)).map(part=>({part,psi:part.params.psi}));
+    const excluded=world.parts.filter(p=>isNativePump(p)&&!active.some(a=>a.part===p)).map(part=>({part,psi:part.params.psi}));
     for(const p of excluded) p.part.params.psi=0;
     // Advance exactly one native minute using its own bounded hydraulic
     // timesteps. The solver can shorten a step to avoid emptying/overfilling.
