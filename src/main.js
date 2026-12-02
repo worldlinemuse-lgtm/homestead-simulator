@@ -62,6 +62,7 @@ function refreshObjectEditor(){
  $("objectDiscardDraft").disabled=!["objectX","objectZ","objectHeading"].some(id=>$(id).dataset.editorDirty);
  $("objectRemove").disabled=disabled||current.locked;
  $("objectSwap").disabled=disabled||current.locked;
+ $("objectDuplicate").disabled=disabled||current.locked;
  $("objectUndo").disabled=disabled||!state.undoCount;
  $("objectRedo").disabled=disabled||!state.redoCount;
  for(const id of ["objectAdd","objectMoveTo","objectSetHeading","objectLeft","objectRight","objectUp","objectDown","objectRotate","objectRotateBack"])$(id).disabled=disabled;
@@ -561,6 +562,7 @@ $("objectAdd").addEventListener("click",()=>{
 });
 $("objectCancelPlace").addEventListener("click",()=>{scene?.editor?.cancelPlace();refreshObjectEditor();editMessage("Placement cancelled");});
 $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("objectType").value)));
+$("objectDuplicate").addEventListener("click",()=>runEdit(()=>scene.editor.duplicate()));
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
