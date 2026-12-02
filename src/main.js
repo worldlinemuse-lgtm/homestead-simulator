@@ -556,6 +556,18 @@ $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("ob
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
+ // Standard editor shortcuts must not hijack text inputs or browser controls.
+ document.addEventListener("keydown",e=>{
+  if(e.defaultPrevented||e.repeat||e.altKey||!scene?.editor?.status().enabled)return;
+  if(e.target?.closest?.("input,textarea,select,button,[contenteditable=true]"))return;
+  if(!(e.ctrlKey||e.metaKey))return;
+  const key=e.key.toLowerCase();
+  if(key==="z"||key==="y"){
+   e.preventDefault();
+   runEdit(()=>key==="y"||e.shiftKey?scene.editor.redo():scene.editor.undo());
+  }
+ });
+
 $("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
  const field=$("objectHeading"),heading=Number(field.value);
  if(!field.value.trim()||!Number.isFinite(heading)||heading<0||heading>360)throw new RangeError("Heading must be 0–360 degrees");
