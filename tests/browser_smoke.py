@@ -1061,6 +1061,36 @@ try:
                     return {layout:app.editList(),undo:e.undoCount,redo:e.redoCount,
                             selected:e.selectedId,model:JSON.stringify(app.snapshot())};
                 }""")
+            checkpoint("editor:dirty-field-escape-and-enter")
+            page.locator("#objectType").select_option("compost")
+            page.locator("#objectAdd").click()
+            pending=page.evaluate("window.HomesteadApp.edit().pendingPlaceType")
+            assert pending=="compost",pending
+            committed_x=draft_x.input_value()
+            before_escape=history_state()
+            draft_x.fill(str(float(committed_x)+0.25))
+            draft_x.press("Escape")
+            assert draft_x.input_value()==committed_x
+            assert history_state()==before_escape
+            assert page.evaluate("window.HomesteadApp.edit().pendingPlaceType")==pending
+            assert page.locator("#objectCancelPlace").is_enabled()
+            page.locator("#objectCancelPlace").click()
+            assert not page.evaluate("window.HomesteadApp.edit().pendingPlaceType")
+            assert history_state()==before_escape
+            draft_heading.fill("123")
+            draft_x.fill(str(round(draft_before["x"]+0.25,2)))
+            expected_x=float(draft_x.input_value())
+            draft_x.press("Enter")
+            entered=read_item()
+            assert abs(entered["x"]-expected_x)<0.011
+            assert abs(entered["z"]-draft_before["z"])<0.011
+            assert abs(entered["angle"]-draft_before["angle"])<1e-8
+            assert draft_heading.input_value()=="123"
+            assert history_state()["undo"]==before_escape["undo"]+1
+            page.locator("#objectUndo").click()
+            assert read_item()==draft_before
+            page.locator("#objectDiscardDraft").evaluate("el => { if (!el.disabled) el.click(); }")
+            assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
             swapped=history_state()
             # A real focused coordinate field must retain native editing shortcuts.
             field=page.locator("#objectX")
