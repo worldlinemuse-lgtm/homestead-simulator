@@ -527,9 +527,9 @@ $("objectFilter").addEventListener("input",refreshObjectEditor);
  // Keyboard history shortcuts are scoped to the layout editor or canvas;
  // never intercept native text editing, browser shortcuts or unrelated tools.
  document.addEventListener("keydown",e=>{
-  if(e.defaultPrevented||e.altKey||!(e.ctrlKey||e.metaKey)||!scene?.editor)return;
+  if(e.defaultPrevented||e.repeat||e.altKey||!(e.ctrlKey||e.metaKey)||!scene?.editor?.status().enabled)return;
   const target=e.target;
-  if(target?.closest?.("input,textarea,select,[contenteditable=true]"))return;
+  if(target?.closest?.("input,textarea,select,[contenteditable]:not([contenteditable=false])"))return;
   if(!target?.closest?.("#objectEditor,#world"))return;
   const key=e.key.toLowerCase();
   if(key!=="z"&&key!=="y")return;
@@ -556,17 +556,6 @@ $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("ob
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
- // Standard editor shortcuts must not hijack text inputs or browser controls.
- document.addEventListener("keydown",e=>{
-  if(e.defaultPrevented||e.repeat||e.altKey||!scene?.editor?.status().enabled)return;
-  if(e.target?.closest?.("input,textarea,select,button,[contenteditable=true]"))return;
-  if(!(e.ctrlKey||e.metaKey))return;
-  const key=e.key.toLowerCase();
-  if(key==="z"||key==="y"){
-   e.preventDefault();
-   runEdit(()=>key==="y"||e.shiftKey?scene.editor.redo():scene.editor.undo());
-  }
- });
 
 $("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
  const field=$("objectHeading"),heading=Number(field.value);
