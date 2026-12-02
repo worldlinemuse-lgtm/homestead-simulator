@@ -1008,8 +1008,15 @@ try:
             for shortcut in ("Control+z","Meta+z","Control+Shift+z","Meta+Shift+z","Control+y"):
                 page.keyboard.press(shortcut)
                 assert history_state()==swapped,shortcut
-            # Blur the field without clicking the scene or changing selection.
+            # Outside the editor, history shortcuts must not mutate the model.
             page.evaluate("document.activeElement.blur()")
+            assert page.evaluate("document.activeElement === document.body")
+            for shortcut in ("Control+z","Meta+z","Control+Shift+z","Meta+Shift+z","Control+y"):
+                page.keyboard.press(shortcut)
+                assert history_state()==swapped,shortcut
+            # Explicitly scope the shortcut to the focusable world canvas.
+            page.locator("#world").focus()
+            assert page.evaluate("document.activeElement.id")== "world"
             page.keyboard.press("Control+z")
             undone=history_state()
             assert undone["undo"]==swapped["undo"]-1
