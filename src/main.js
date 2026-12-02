@@ -59,6 +59,7 @@ function refreshObjectEditor(){
  }
  if(sel.value!==current.id)sel.value=current.id;
  const state=scene.editor.status(),disabled=!state.enabled;
+ $("objectDiscardDraft").disabled=!["objectX","objectZ","objectHeading"].some(id=>$(id).dataset.editorDirty);
  $("objectRemove").disabled=disabled||current.locked;
  $("objectSwap").disabled=disabled||current.locked;
  $("objectUndo").disabled=disabled||!state.undoCount;
@@ -74,12 +75,16 @@ function refreshObjectEditor(){
 }
 for(const id of ["objectX","objectZ","objectHeading"]){
  const input=$(id);
- input.addEventListener("input",()=>{input.dataset.editorDirty="1";});
+ input.addEventListener("input",()=>{input.dataset.editorDirty="1";$("objectDiscardDraft").disabled=false;});
  input.addEventListener("keydown",e=>{
-  if(e.key==="Escape"){delete input.dataset.editorDirty;input.blur();refreshObjectEditor();}
+  if(e.key==="Escape"){e.stopPropagation();delete input.dataset.editorDirty;input.blur();refreshObjectEditor();}
   if(e.key==="Enter"){e.preventDefault();$(id==="objectHeading"?"objectSetHeading":"objectMoveTo").click();}
  });
 }
+$("objectDiscardDraft").addEventListener("click",()=>{
+ for(const id of ["objectX","objectZ","objectHeading"]){const field=$(id);delete field.dataset.editorDirty;delete field.dataset.editorSelection;}
+ refreshObjectEditor();editMessage("Coordinate edits discarded; layout unchanged");
+});
 function editMessage(message,error=false){
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
 }
