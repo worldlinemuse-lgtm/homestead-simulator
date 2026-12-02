@@ -1022,6 +1022,38 @@ try:
             page.locator("#objectUndo").click()
             page.locator("#objectUndo").click()
             assert page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])==draft_before
+            checkpoint("editor:incremental-edits-preserve-independent-drafts")
+            discard=page.locator("#objectDiscardDraft")
+            read_item=lambda: page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            page.locator("#objectMoveStep").select_option("0.25")
+            draft_heading.fill("123")
+            page.locator("#objectRight").click()
+            nudged=read_item()
+            assert abs(nudged["x"]-draft_before["x"]-0.25)<1e-8
+            assert abs(nudged["z"]-draft_before["z"])<1e-8
+            assert abs(nudged["angle"]-draft_before["angle"])<1e-8
+            assert draft_heading.input_value()=="123"
+            assert discard.is_enabled()
+            draft_x.fill(str(round(nudged["x"]+0.25,2)))
+            draft_z.fill(str(round(nudged["z"],2)))
+            pending_xy=(draft_x.input_value(),draft_z.input_value())
+            page.locator("#objectAngleStep").fill("15")
+            page.locator("#objectRotate").click()
+            rotated=read_item()
+            assert abs(rotated["x"]-nudged["x"])<1e-8 and abs(rotated["z"]-nudged["z"])<1e-8
+            assert abs(rotated["angle"]-nudged["angle"])>0.1
+            assert (draft_x.input_value(),draft_z.input_value())==pending_xy
+            assert discard.is_enabled()
+            other=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id!==id).id",placed["id"])
+            page.locator("#objectList").select_option(other)
+            assert discard.is_disabled()
+            page.locator("#objectList").select_option(placed["id"])
+            assert discard.is_disabled()
+            assert read_item()==rotated
+            page.locator("#objectUndo").click()
+            page.locator("#objectUndo").click()
+            assert read_item()==draft_before
+            assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
             checkpoint("editor:keyboard-history-and-field-isolation")
             def history_state():
                 return page.evaluate("""() => {
