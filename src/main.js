@@ -89,11 +89,14 @@ $("objectDiscardDraft").addEventListener("click",()=>{
 function editMessage(message,error=false){
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
 }
-function runEdit(operation){
+function runEdit(operation,appliedFields=null){
  try{
+  const previousId=scene.editor.selected().id;
   const result=operation();
-  // Successful Enter submission must refresh even the still-focused input.
-  for(const id of ["objectX","objectZ","objectHeading"]){
+  // Applying coordinates must not discard a separate unfinished heading (or vice versa).
+  const fields=previousId!==scene.editor.selected().id||appliedFields===null
+    ?["objectX","objectZ","objectHeading"]:appliedFields;
+  for(const id of fields){
    const input=$(id);delete input.dataset.editorDirty;delete input.dataset.editorSelection;
   }
   refreshObjectEditor();
@@ -573,8 +576,8 @@ $("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
  const current=scene.editor.selected().angle;
  const delta=Math.atan2(Math.sin(heading*Math.PI/180-current),Math.cos(heading*Math.PI/180-current));
  return scene.editor.rotate(delta);
-}));
-$("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));}));
+},["objectHeading"]));
+$("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));},["objectX","objectZ"]));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);}));
