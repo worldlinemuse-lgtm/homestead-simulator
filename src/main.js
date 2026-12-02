@@ -59,7 +59,6 @@ function refreshObjectEditor(){
  }
  if(sel.value!==current.id)sel.value=current.id;
  const state=scene.editor.status(),disabled=!state.enabled;
- $("objectDiscardDraft").disabled=!["objectX","objectZ","objectHeading"].some(id=>$(id).dataset.editorDirty);
  $("objectRemove").disabled=disabled||current.locked;
  $("objectSwap").disabled=disabled||current.locked;
  $("objectDuplicate").disabled=disabled||current.locked;
@@ -73,6 +72,7 @@ function refreshObjectEditor(){
    input.dataset.editorSelection=current.id;delete input.dataset.editorDirty;input.value=next;
   }else if(!input.dataset.editorDirty&&document.activeElement!==input)input.value=next;
  }
+ $("objectDiscardDraft").disabled=!["objectX","objectZ","objectHeading"].some(id=>$(id).dataset.editorDirty);
 }
 for(const id of ["objectX","objectZ","objectHeading"]){
  const input=$(id);
@@ -580,7 +580,7 @@ $("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
 $("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));},["objectX","objectZ"]));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
- $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);}));
+ $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);},["objectX","objectZ"]));
 }
 for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{
@@ -588,7 +588,7 @@ for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
    if(!field.value.trim()||!Number.isFinite(degrees)||degrees<1||degrees>180)
      throw new RangeError("Rotation increment must be 1–180 degrees");
    return scene.editor.rotate(direction*degrees*Math.PI/180);
- }));
+ },["objectHeading"]));
 }
 for(const [id,out,key,fn] of [["cloud","cloudOut","cloudTransmittance",x=>fmt(x*100,0)+"%"],["houseLoad","houseLoadOut","backgroundLoadW",x=>fmt(x,0)+" W"],["pumpLoad","pumpLoadOut","pumpElectricalW",x=>fmt(x,0)+" W"],["pumpPressure","pumpPressureOut","pumpPressurePsi",x=>fmt(x,0)+" psi"]]){
  $(id).addEventListener("input",()=>{
