@@ -994,7 +994,33 @@ try:
             page.locator("#objectType").select_option("barrel")
             page.locator("#objectSwap").click()
             assert page.evaluate("window.HomesteadApp.editList().filter(x => x.id.startsWith('prop-')).at(-1).type")=="barrel"
-            page.locator("#objectUndo").click()
+            checkpoint("editor:keyboard-history-and-field-isolation")
+            def history_state():
+                return page.evaluate("""() => {
+                    const app=window.HomesteadApp,e=app.edit();
+                    return {layout:app.editList(),undo:e.undoCount,redo:e.redoCount,
+                            selected:e.selectedId,model:JSON.stringify(app.snapshot())};
+                }""")
+            swapped=history_state()
+            # A real focused coordinate field must retain native editing shortcuts.
+            field=page.locator("#objectX")
+            field.focus()
+            for shortcut in ("Control+z","Meta+z","Control+Shift+z","Meta+Shift+z","Control+y"):
+                page.keyboard.press(shortcut)
+                assert history_state()==swapped,shortcut
+            # Blur the field without clicking the scene or changing selection.
+            page.evaluate("document.activeElement.blur()")
+            page.keyboard.press("Control+z")
+            undone=history_state()
+            assert undone["undo"]==swapped["undo"]-1
+            assert undone["redo"]==swapped["redo"]+1
+            assert undone["model"]==swapped["model"]
+            assert next(x for x in undone["layout"] if x["id"]==placed["id"])["type"]=="compost"
+            for redo,undo in (("Control+Shift+z","Meta+z"),("Meta+Shift+z","Control+z"),("Control+y","Control+z")):
+                page.keyboard.press(redo)
+                assert history_state()==swapped,redo
+                page.keyboard.press(undo)
+                assert history_state()==undone,undo
             assert page.evaluate("window.HomesteadApp.editList().filter(x => x.id.startsWith('prop-')).at(-1).type")=="compost"
             page.locator("#objectUndo").click()
             restored=page.evaluate("(id) => window.HomesteadApp.editList().find(x => x.id===id)",placed["id"])
