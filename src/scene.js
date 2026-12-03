@@ -1740,7 +1740,11 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   canvas.addEventListener("wheel",e=>{
     e.preventDefault();trackedAnimalId=null;
-    const delta=Math.exp(e.deltaY*.0011);
+    // Wheel deltas can be pixels, lines or pages depending on the device.
+    // Normalize before zooming and bound individual events to avoid jumps.
+    const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1);
+    if(!Number.isFinite(pixels))return;
+    const delta=Math.exp(THREE.MathUtils.clamp(pixels*.0011,-.25,.25));
     const d=toEye.clone().sub(toLook);
     d.multiplyScalar(delta).clampLength(view==="farm"?2.8:8,140);
     toEye.copy(toLook).add(d);cameraFloor(toEye);
