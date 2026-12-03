@@ -1590,6 +1590,8 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   canvas.addEventListener("pointermove",e=>{
     const p=pointerMap.get(e.pointerId);if(!p)return;
     const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+    // After a pinch, the remaining finger must lift before a new orbit begins.
+    if(p.suppressSingle&&pointerMap.size===1)return;
     if(Math.hypot(p.x-p.x0,p.y-p.y0)>(e.pointerType==="touch"?9:4)){
       gestureMoved=true;trackedAnimalId=null;
     }
@@ -1650,7 +1652,9 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   canvas.addEventListener("pointerup",e=>{
     if(!pointerMap.has(e.pointerId))return;
     const wasPan=pointerMap.get(e.pointerId).pan;
+    const wasMulti=pointerMap.size>1;
     pointerMap.delete(e.pointerId);
+    if(wasMulti&&pointerMap.size===1)for(const remaining of pointerMap.values())remaining.suppressSingle=true;
     if(pointerMap.size<2){pinchDistance=null;pinchCenter=null;}
     if(wasPan)return;
     if(dragging&&dragging.pointerId===e.pointerId){
@@ -1711,7 +1715,9 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   });
   const cancelPointer=e=>{
     if(!pointerMap.has(e.pointerId))return;
+    const wasMulti=pointerMap.size>1;
     pointerMap.delete(e.pointerId);pinchDistance=null;pinchCenter=null;gestureMoved=true;
+    if(wasMulti&&pointerMap.size===1)for(const remaining of pointerMap.values())remaining.suppressSingle=true;
     if(dragging?.pointerId===e.pointerId)cancelDrag();
   };
   canvas.addEventListener("pointercancel",cancelPointer);
