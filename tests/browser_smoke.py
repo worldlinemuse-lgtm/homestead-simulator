@@ -972,7 +972,7 @@ try:
             # Center the selected object using the actual inspector button.
             checkpoint("editor:center-camera-selection")
             page.locator("#objectList").select_option(placed["id"])
-            page.locator("#objectEditor details summary").click()
+            assert page.locator("#objectX").is_visible()
             focus_before=page.evaluate("""() => ({
                 model:JSON.stringify(window.HomesteadApp.snapshot()),
                 editor:window.HomesteadApp.edit(),
