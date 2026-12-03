@@ -1026,7 +1026,7 @@ try:
             checkpoint("editor:incremental-edits-preserve-independent-drafts")
             discard=page.locator("#objectDiscardDraft")
             read_item=lambda: page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
-            page.locator("#objectMoveStep").select_option("0.25")
+            page.locator("#objectMoveStep").fill("0.25")
             draft_heading.fill("123")
             page.locator("#objectRight").click()
             nudged=read_item()
@@ -1038,7 +1038,7 @@ try:
             draft_x.fill(str(round(nudged["x"]+0.25,2)))
             draft_z.fill(str(round(nudged["z"],2)))
             pending_xy=(draft_x.input_value(),draft_z.input_value())
-            page.locator("#objectAngleStep").fill("15")
+            page.locator("#objectAngleStep").fill("375.5")
             page.locator("#objectRotate").click()
             rotated=read_item()
             assert abs(rotated["x"]-nudged["x"])<1e-8 and abs(rotated["z"]-nudged["z"])<1e-8

@@ -574,22 +574,22 @@ $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
 
 $("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
  const field=$("objectHeading"),heading=Number(field.value);
- if(!field.value.trim()||!Number.isFinite(heading)||heading<0||heading>360)throw new RangeError("Heading must be 0–360 degrees");
+ if(!field.value.trim()||!Number.isFinite(heading))throw new RangeError("Enter a finite heading");
  const current=scene.editor.selected().angle;
- const delta=Math.atan2(Math.sin(heading*Math.PI/180-current),Math.cos(heading*Math.PI/180-current));
+ const delta=Math.atan2(Math.sin((heading%360)*Math.PI/180-current),Math.cos((heading%360)*Math.PI/180-current));
  return scene.editor.rotate(delta);
 },["objectHeading"]));
 $("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));},["objectX","objectZ"]));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
- $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);},["objectX","objectZ"]));
+ $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(!Number.isFinite(step)||step<=0)throw new RangeError("Enter a positive move distance");return scene.editor.move(dx*step,dz*step);},["objectX","objectZ"]));
 }
 for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{
    const field=$("objectAngleStep"),degrees=Number(field.value);
-   if(!field.value.trim()||!Number.isFinite(degrees)||degrees<1||degrees>180)
-     throw new RangeError("Rotation increment must be 1–180 degrees");
-   return scene.editor.rotate(direction*degrees*Math.PI/180);
+   if(!field.value.trim()||!Number.isFinite(degrees)||degrees<=0)
+     throw new RangeError("Enter a positive rotation increment");
+   return scene.editor.rotate(direction*(degrees%360)*Math.PI/180);
  },["objectHeading"]));
 }
 for(const [id,out,key,fn] of [["cloud","cloudOut","cloudTransmittance",x=>fmt(x*100,0)+"%"],["houseLoad","houseLoadOut","backgroundLoadW",x=>fmt(x,0)+" W"],["pumpLoad","pumpLoadOut","pumpElectricalW",x=>fmt(x,0)+" W"],["pumpPressure","pumpPressureOut","pumpPressurePsi",x=>fmt(x,0)+" psi"]]){
