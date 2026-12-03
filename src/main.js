@@ -80,6 +80,7 @@ for(const id of ["objectX","objectZ","objectHeading"]){
  input.addEventListener("keydown",e=>{
   if(e.key==="Escape"){e.preventDefault();e.stopPropagation();delete input.dataset.editorDirty;delete input.dataset.editorSelection;input.blur();refreshObjectEditor();}
   if(e.key==="Enter"){e.preventDefault();e.stopPropagation();$(id==="objectHeading"?"objectSetHeading":"objectMoveTo").click();}
+  if(e.key==="ArrowUp"||e.key==="ArrowDown")e.stopPropagation();
  });
 }
 $("objectDiscardDraft").addEventListener("click",()=>{
@@ -537,6 +538,10 @@ $("editMode").addEventListener("change",()=>{
  editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Drag the landscape to orbit; all layout tools remain available");
 });
 $("objectFilter").addEventListener("input",refreshObjectEditor);
+$("objectFilter").addEventListener("keydown",e=>{
+ if(e.key==="Escape"&&e.currentTarget.value){e.preventDefault();e.currentTarget.value="";refreshObjectEditor();}
+ if(e.key==="Enter"){const list=$("objectList");if(list.options.length===1){e.preventDefault();runEdit(()=>scene.editor.select(list.options[0].value));}}
+});
  // Keyboard history shortcuts are scoped to the layout editor or canvas;
  // never intercept native text editing, browser shortcuts or unrelated tools.
  document.addEventListener("keydown",e=>{
