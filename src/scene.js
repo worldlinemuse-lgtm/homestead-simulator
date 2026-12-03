@@ -1718,6 +1718,12 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(!pointerMap.has(e.pointerId))return;
     const wasMulti=pointerMap.size>1;
     pointerMap.delete(e.pointerId);pinchDistance=null;pinchCenter=null;gestureMoved=true;
+    // Rebase a surviving pinch pair after cancellation of a third contact.
+    if(pointerMap.size>=2){
+      const pair=[...pointerMap.values()];
+      pinchDistance=Math.max(2,Math.hypot(pair[0].x-pair[1].x,pair[0].y-pair[1].y));
+      pinchCenter={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};
+    }
     if(wasMulti&&pointerMap.size===1)for(const remaining of pointerMap.values())remaining.suppressSingle=true;
     if(dragging?.pointerId===e.pointerId)cancelDrag();
   };
