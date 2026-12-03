@@ -1584,7 +1584,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         }
       }
     }
-    if(pointerMap.size>=2){gestureMoved=true;cancelDrag();const p=[...pointerMap.values()];
+    if(pointerMap.size>=2){gestureMoved=true;trackedAnimalId=null;cancelDrag();const p=[...pointerMap.values()];
       pinchDistance=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);pinchCenter={x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2};}
   });
   canvas.addEventListener("pointermove",e=>{
@@ -1656,6 +1656,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     pointerMap.delete(e.pointerId);
     if(wasMulti&&pointerMap.size===1)for(const remaining of pointerMap.values())remaining.suppressSingle=true;
     if(pointerMap.size<2){pinchDistance=null;pinchCenter=null;}
+    else if(wasMulti){const pair=[...pointerMap.values()];pinchDistance=Math.hypot(pair[0].x-pair[1].x,pair[0].y-pair[1].y);pinchCenter={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};}
     if(wasPan)return;
     if(dragging&&dragging.pointerId===e.pointerId){
       const movedObject=editableObjects.get(dragging.id);
