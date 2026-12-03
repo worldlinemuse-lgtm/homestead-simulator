@@ -1745,7 +1745,10 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   });
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   canvas.addEventListener("wheel",e=>{
-    e.preventDefault();trackedAnimalId=null;
+    e.preventDefault();
+    // Keep the ground projection stable while an object is being dragged.
+    if(dragging||pointerMap.size>0)return;
+    trackedAnimalId=null;
     // Wheel deltas can be pixels, lines or pages depending on the device.
     // Normalize before zooming and bound individual events to avoid jumps.
     const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1);
