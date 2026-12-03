@@ -1962,9 +1962,9 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   }
   // The original Water editor exits placement mode on Escape.
   document.addEventListener("keydown",e=>{
-    if(e.key==="Escape"){cancelPlacement();return;}
-    if(!editorEnabled||e.defaultPrevented||e.altKey)return;
-    if(e.target?.closest?.("input,textarea,select,button,[contenteditable]"))return;
+    if(e.defaultPrevented||e.target?.closest?.("input,textarea,select,button,[contenteditable]"))return;
+    if(e.key==="Escape"){if(cancelPlacement())e.preventDefault();return;}
+    if(!editorEnabled||e.altKey)return;
     if(!canvas.matches(":focus"))return;
     if(e.ctrlKey||e.metaKey){
       const key=e.key.toLowerCase();
