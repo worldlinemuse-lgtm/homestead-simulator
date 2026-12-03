@@ -129,9 +129,10 @@ try:
             page.locator("#utilityLiveShortcut").click()
             assert page.evaluate("document.activeElement.id")=="scenarioControls"
             assert "change the connected experimental" in page.locator("#scenarioControls").inner_text().lower()
-            page.locator("#utilitiesBtn").click()
-            page.locator("#utilityLayoutShortcut").click()
+            page.locator("#arrangeBtn").click()
             assert page.evaluate("document.activeElement.id")=="objectEditor"
+            assert page.locator("#objectAddNow").is_visible()
+            assert page.locator("#objectRotate").is_visible()
             assert before_tool_navigation==page.evaluate("JSON.stringify(window.HomesteadApp.snapshot())"), (
                 "Utility navigation changed numerical scenario state",mobile)
             page.locator("#closeInspector").click()
@@ -1112,19 +1113,17 @@ try:
             for shortcut in ("Control+z","Meta+z","Control+Shift+z","Meta+Shift+z","Control+y"):
                 page.keyboard.press(shortcut)
                 assert history_state()==swapped,shortcut
-            checkpoint("editor:disabled-mutation-controls")
+            checkpoint("editor:orbit-preference-keeps-tools-available")
             page.locator("#editMode").uncheck()
-            for control in ("objectAdd","objectSwap","objectRemove","objectUndo",
-                            "objectRedo","objectMoveTo","objectSetHeading","objectLeft",
+            for control in ("objectAddNow","objectAdd","objectSwap","objectRemove","objectUndo",
+                            "objectMoveTo","objectSetHeading","objectLeft",
                             "objectRight","objectUp","objectDown","objectRotate","objectRotateBack"):
-                assert page.locator("#"+control).is_disabled(),control
-            page.locator("#world").focus()
-            for shortcut in ("Control+z","Meta+z","Control+Shift+z","Control+y",
-                             "ArrowLeft","ArrowRight","ArrowUp","ArrowDown"):
-                page.keyboard.press(shortcut)
-                assert history_state()==swapped,shortcut
-            page.locator("#editMode").check()
+                assert page.locator("#"+control).is_enabled(),control
+            page.locator("#objectUndo").click()
+            assert history_state()["undo"]==swapped["undo"]-1
+            page.locator("#objectRedo").click()
             assert history_state()==swapped
+            page.locator("#editMode").check()
             # Explicitly scope the shortcut to the focusable world canvas.
             page.locator("#world").focus()
             assert page.evaluate("document.activeElement.id")== "world"

@@ -58,13 +58,13 @@ function refreshObjectEditor(){
   for(const [id,label] of options){const opt=document.createElement("option");opt.value=id;opt.textContent=label;sel.append(opt);}
  }
  if(sel.value!==current.id)sel.value=current.id;
- const state=scene.editor.status(),disabled=!state.enabled;
- $("objectRemove").disabled=disabled||current.locked;
- $("objectSwap").disabled=disabled||current.locked;
- $("objectDuplicate").disabled=disabled||current.locked;
- $("objectUndo").disabled=disabled||!state.undoCount;
- $("objectRedo").disabled=disabled||!state.redoCount;
- for(const id of ["objectAdd","objectMoveTo","objectSetHeading","objectLeft","objectRight","objectUp","objectDown","objectRotate","objectRotateBack"])$(id).disabled=disabled;
+ const state=scene.editor.status();
+ // The drag preference changes camera behavior, never access to editing tools.
+ $("objectRemove").disabled=current.locked;
+ $("objectSwap").disabled=current.locked;
+ $("objectDuplicate").disabled=current.locked;
+ $("objectUndo").disabled=!state.undoCount;
+ $("objectRedo").disabled=!state.redoCount;
  // Preserve an unfinished coordinate edit when focus moves to another field or Apply.
  for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectHeading",((current.angle*180/Math.PI)%360+360)%360]]){
   const input=$(id),next=String(Math.round(value*100)/100);
@@ -446,7 +446,7 @@ document.querySelectorAll("nav [data-view]").forEach(b=>b.addEventListener("clic
 // are labeled, never exposed as fake clickable actions.
 function setInspectorOpen(open){
  $("inspector").classList.toggle("open",open);
- for(const id of ["inspectBtn","utilitiesBtn"])
+ for(const id of ["inspectBtn","utilitiesBtn","arrangeBtn"])
   $(id).setAttribute("aria-expanded",String(open));
 }
 function jumpToUtility(sectionId){
@@ -520,6 +520,7 @@ $("utilitiesBtn").addEventListener("click",()=>{
 });
 $("utilityLiveShortcut").addEventListener("click",()=>jumpToUtility("scenarioControls"));
 $("utilityLayoutShortcut").addEventListener("click",()=>jumpToUtility("objectEditor"));
+$("arrangeBtn").addEventListener("click",()=>jumpToUtility("objectEditor"));
 $("inspectBtn").addEventListener("click",()=>setInspectorOpen(!$("inspector").classList.contains("open")));
 $("hudToggle").addEventListener("click",()=>{const collapsed=$("summary").classList.toggle("collapsed");$("hudToggle").setAttribute("aria-expanded",String(!collapsed));$("hudToggle").setAttribute("aria-label",collapsed?"Expand resource summary":"Collapse resource summary");});
 // Keep the living landscape visible on narrow phones; all readings remain one tap away.
@@ -533,13 +534,13 @@ $("editMode").checked=true;
 $("editMode").addEventListener("change",()=>{
  scene?.editor?.setEditMode($("editMode").checked);
  refreshObjectEditor();
- editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Layout dragging is disabled");
+ editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Drag the landscape to orbit; all layout tools remain available");
 });
 $("objectFilter").addEventListener("input",refreshObjectEditor);
  // Keyboard history shortcuts are scoped to the layout editor or canvas;
  // never intercept native text editing, browser shortcuts or unrelated tools.
  document.addEventListener("keydown",e=>{
-  if(e.defaultPrevented||e.repeat||e.altKey||!(e.ctrlKey||e.metaKey)||!scene?.editor?.status().enabled)return;
+  if(e.defaultPrevented||e.repeat||e.altKey||!(e.ctrlKey||e.metaKey)||!scene?.editor)return;
   const target=e.target;
   if(target?.closest?.("input,textarea,select,[contenteditable]:not([contenteditable=false])"))return;
   if(!target?.closest?.("#objectEditor,#world"))return;
@@ -556,6 +557,7 @@ $("objectFocus").addEventListener("click",()=>{
  try{const item=scene.editor.focus();setInspectorOpen(false);editMessage("Centered on "+item.label);}
  catch(e){editMessage(e.message,true);}
 });
+$("objectAddNow").addEventListener("click",()=>runEdit(()=>scene.editor.add($("objectType").value)));
 $("objectAdd").addEventListener("click",()=>{
  try{
   const part=scene.editor.beginPlace($("objectType").value);refreshObjectEditor();
