@@ -2063,18 +2063,14 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(!obj)throw new RangeError("No object selected");
     if(Math.abs(delta)<1e-7)return selectVisualObject(selectedEditId);
     const before=visualLayout(),prior=obj.root.rotation.y;
-    const sweep=Math.sign(delta)*Math.min(Math.abs(delta),Math.PI*2);
-    const steps=Math.max(1,Math.ceil(Math.abs(sweep)/(Math.PI/36)));
-    for(let i=1;i<=steps;i++){
-      obj.root.rotation.y=prior+sweep*i/steps;
-      groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
-      if(!insidePlacement(obj.root,selectedEditId)){
-        obj.root.rotation.y=prior;groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
-        throw new RangeError("Rotation blocked by surrounding equipment or terrain");
-      }
-    }
+    // Layout rotation is an edit, not a physical swept motion.
     obj.root.rotation.y=Math.atan2(Math.sin(prior+delta%(2*Math.PI)),Math.cos(prior+delta%(2*Math.PI)));
     groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
+    if(!insidePlacement(obj.root,selectedEditId)){
+      obj.root.rotation.y=prior;
+      groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
+      throw new RangeError("Choose a heading with a clear final footprint");
+    }
     if(Math.abs(delta%(2*Math.PI))>=1e-7)registerUndo(before);
     return selectVisualObject(selectedEditId);
   }
