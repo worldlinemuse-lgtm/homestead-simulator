@@ -1723,6 +1723,20 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   };
   canvas.addEventListener("pointercancel",cancelPointer);
   canvas.addEventListener("lostpointercapture",cancelPointer);
+  // A backgrounded tab or lost window focus must never leave a live drag.
+  function abortPointerGesture(){
+    cancelDrag();
+    const ids=[...pointerMap.keys()];
+    pointerMap.clear();
+    pinchDistance=null;pinchCenter=null;gestureMoved=true;
+    for(const id of ids){
+      if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+    }
+  }
+  window.addEventListener("blur",abortPointerGesture);
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden)abortPointerGesture();
+  });
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   canvas.addEventListener("wheel",e=>{
     e.preventDefault();trackedAnimalId=null;
