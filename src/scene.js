@@ -1590,7 +1590,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   canvas.addEventListener("pointermove",e=>{
     const p=pointerMap.get(e.pointerId);if(!p)return;
     const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
-    if(Math.hypot(p.x-p.x0,p.y-p.y0)>6){
+    if(Math.hypot(p.x-p.x0,p.y-p.y0)>(e.pointerType==="touch"?9:4)){
       gestureMoved=true;trackedAnimalId=null;
     }
     if(dragging && pointerMap.size===1 && dragging.pointerId===e.pointerId){
