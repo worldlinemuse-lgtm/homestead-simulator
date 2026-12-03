@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createOriginalWaterMinuteStep} from "./native-water-minute.mjs";
-import {editHydraulicPart} from "./native-hydraulic-controls.mjs";
+import {createOriginalWaterMinuteStep} from "../src/native-water-minute.mjs";
+import {editHydraulicPart} from "../src/native-hydraulic-controls.mjs";
 test("all original pump types are metered and brownout preserves settings",()=>{
  const state={produced:0,parts:["pump_sky","pump_vevor","pump_chapin"].map((type,i)=>({type,id:String(i),params:{psi:50}}))};
  const core={cloneWorld:structuredClone,step(w,dt){assert.deepEqual(w.parts.map(p=>p.params.psi),[50,0,0]);return {dt};}};
