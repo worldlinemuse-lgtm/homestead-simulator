@@ -1066,6 +1066,14 @@ try:
             page.locator("#objectAdd").click()
             pending=page.evaluate("window.HomesteadApp.edit().pendingPlaceType")
             assert pending=="compost",pending
+            # Add closes the inspector to expose the terrain. Reopen it without
+            # cancelling placement, as in the inventory cancellation regression.
+            assert page.locator("#inspector").is_hidden()
+            page.locator("#inspectBtn").click()
+            assert page.locator("#inspector").is_visible()
+            assert page.evaluate("window.HomesteadApp.edit().selectedId")==placed["id"]
+            assert page.evaluate("window.HomesteadApp.edit().pendingPlaceType")==pending
+            assert draft_x.is_visible() and draft_x.is_enabled()
             committed_x=draft_x.input_value()
             before_escape=history_state()
             draft_x.fill(str(float(committed_x)+0.25))
