@@ -59,13 +59,13 @@ function refreshObjectEditor(){
   for(const [id,label] of options){const opt=document.createElement("option");opt.value=id;opt.textContent=label;sel.append(opt);}
  }
  if(sel.value!==current.id)sel.value=current.id;
- const state=scene.editor.status(),disabled=!state.enabled;
- $("objectRemove").disabled=disabled||current.locked;
- $("objectSwap").disabled=disabled||current.locked;
- $("objectDuplicate").disabled=disabled||current.locked;
- $("objectUndo").disabled=disabled||!state.undoCount;
- $("objectRedo").disabled=disabled||!state.redoCount;
- for(const id of ["objectAdd","objectMoveTo","objectSetHeading","objectLeft","objectRight","objectUp","objectDown","objectRotate","objectRotateBack"])$(id).disabled=disabled;
+ const state=scene.editor.status();
+ // The drag preference changes camera behavior, never access to editing tools.
+ $("objectRemove").disabled=current.locked;
+ $("objectSwap").disabled=current.locked;
+ $("objectDuplicate").disabled=current.locked;
+ $("objectUndo").disabled=!state.undoCount;
+ $("objectRedo").disabled=!state.redoCount;
  // Preserve an unfinished coordinate edit when focus moves to another field or Apply.
  for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectHeading",((current.angle*180/Math.PI)%360+360)%360]]){
   const input=$(id),next=String(Math.round(value*100)/100);
@@ -81,6 +81,7 @@ for(const id of ["objectX","objectZ","objectHeading"]){
  input.addEventListener("keydown",e=>{
   if(e.key==="Escape"){e.preventDefault();e.stopPropagation();delete input.dataset.editorDirty;delete input.dataset.editorSelection;input.blur();refreshObjectEditor();}
   if(e.key==="Enter"){e.preventDefault();e.stopPropagation();$(id==="objectHeading"?"objectSetHeading":"objectMoveTo").click();}
+  if(e.key==="ArrowUp"||e.key==="ArrowDown")e.stopPropagation();
  });
 }
 $("objectDiscardDraft").addEventListener("click",()=>{
@@ -447,7 +448,7 @@ document.querySelectorAll("nav [data-view]").forEach(b=>b.addEventListener("clic
 // are labeled, never exposed as fake clickable actions.
 function setInspectorOpen(open){
  $("inspector").classList.toggle("open",open);
- for(const id of ["inspectBtn","utilitiesBtn"])
+ for(const id of ["inspectBtn","utilitiesBtn","arrangeBtn"])
   $(id).setAttribute("aria-expanded",String(open));
 }
 function jumpToUtility(sectionId){
@@ -521,6 +522,7 @@ $("utilitiesBtn").addEventListener("click",()=>{
 });
 $("utilityLiveShortcut").addEventListener("click",()=>jumpToUtility("scenarioControls"));
 $("utilityLayoutShortcut").addEventListener("click",()=>jumpToUtility("objectEditor"));
+$("arrangeBtn").addEventListener("click",()=>jumpToUtility("objectEditor"));
 $("inspectBtn").addEventListener("click",()=>setInspectorOpen(!$("inspector").classList.contains("open")));
 $("hudToggle").addEventListener("click",()=>{const collapsed=$("summary").classList.toggle("collapsed");$("hudToggle").setAttribute("aria-expanded",String(!collapsed));$("hudToggle").setAttribute("aria-label",collapsed?"Expand resource summary":"Collapse resource summary");});
 // Keep the living landscape visible on narrow phones; all readings remain one tap away.
@@ -534,13 +536,17 @@ $("editMode").checked=true;
 $("editMode").addEventListener("change",()=>{
  scene?.editor?.setEditMode($("editMode").checked);
  refreshObjectEditor();
- editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Layout dragging is disabled");
+ editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Drag the landscape to orbit; all layout tools remain available");
 });
 $("objectFilter").addEventListener("input",refreshObjectEditor);
+$("objectFilter").addEventListener("keydown",e=>{
+ if(e.key==="Escape"&&e.currentTarget.value){e.preventDefault();e.currentTarget.value="";refreshObjectEditor();}
+ if(e.key==="Enter"){const query=e.currentTarget.value.trim().toLowerCase();const matches=scene.editor.list().filter(item=>!query||[item.label,item.id,item.type].some(value=>String(value).toLowerCase().includes(query)));if(matches.length===1){e.preventDefault();runEdit(()=>scene.editor.select(matches[0].id));}}
+});
  // Keyboard history shortcuts are scoped to the layout editor or canvas;
  // never intercept native text editing, browser shortcuts or unrelated tools.
  document.addEventListener("keydown",e=>{
-  if(e.defaultPrevented||e.repeat||e.altKey||!(e.ctrlKey||e.metaKey)||!scene?.editor?.status().enabled)return;
+  if(e.defaultPrevented||e.repeat||e.altKey||!(e.ctrlKey||e.metaKey)||!scene?.editor)return;
   const target=e.target;
   if(target?.closest?.("input,textarea,select,[contenteditable]:not([contenteditable=false])"))return;
   if(!target?.closest?.("#objectEditor,#world"))return;
@@ -557,6 +563,7 @@ $("objectFocus").addEventListener("click",()=>{
  try{const item=scene.editor.focus();setInspectorOpen(false);editMessage("Centered on "+item.label);}
  catch(e){editMessage(e.message,true);}
 });
+$("objectAddNow").addEventListener("click",()=>runEdit(()=>scene.editor.add($("objectType").value)));
 $("objectAdd").addEventListener("click",()=>{
  try{
   const part=scene.editor.beginPlace($("objectType").value);refreshObjectEditor();
@@ -582,22 +589,22 @@ for(const [label,action] of [
 
 $("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
  const field=$("objectHeading"),heading=Number(field.value);
- if(!field.value.trim()||!Number.isFinite(heading)||heading<0||heading>360)throw new RangeError("Heading must be 0–360 degrees");
+ if(!field.value.trim()||!Number.isFinite(heading))throw new RangeError("Enter a finite heading");
  const current=scene.editor.selected().angle;
- const delta=Math.atan2(Math.sin(heading*Math.PI/180-current),Math.cos(heading*Math.PI/180-current));
+ const delta=Math.atan2(Math.sin((heading%360)*Math.PI/180-current),Math.cos((heading%360)*Math.PI/180-current));
  return scene.editor.rotate(delta);
 },["objectHeading"]));
 $("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));},["objectX","objectZ"]));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
- $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(![.25,.5,1,2,5].includes(step))throw new RangeError("Invalid move increment");return scene.editor.move(dx*step,dz*step);},["objectX","objectZ"]));
+ $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(!Number.isFinite(step)||step<=0)throw new RangeError("Enter a positive move distance");return scene.editor.move(dx*step,dz*step);},["objectX","objectZ"]));
 }
 for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
  $(id).addEventListener("click",()=>runEdit(()=>{
    const field=$("objectAngleStep"),degrees=Number(field.value);
-   if(!field.value.trim()||!Number.isFinite(degrees)||degrees<1||degrees>180)
-     throw new RangeError("Rotation increment must be 1–180 degrees");
-   return scene.editor.rotate(direction*degrees*Math.PI/180);
+   if(!field.value.trim()||!Number.isFinite(degrees)||degrees<=0)
+     throw new RangeError("Enter a positive rotation increment");
+   return scene.editor.rotate(direction*(degrees%360)*Math.PI/180);
  },["objectHeading"]));
 }
 for(const [id,out,key,fn] of [["cloud","cloudOut","cloudTransmittance",x=>fmt(x*100,0)+"%"],["houseLoad","houseLoadOut","backgroundLoadW",x=>fmt(x,0)+" W"],["pumpLoad","pumpLoadOut","pumpElectricalW",x=>fmt(x,0)+" W"],["pumpPressure","pumpPressureOut","pumpPressurePsi",x=>fmt(x,0)+" psi"]]){

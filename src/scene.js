@@ -8,7 +8,7 @@ import {FARM_PERIMETER,GARDEN_PLAN,gardenBounds,fenceToGardenClearance,
   FARM_WATER_SUPPLY_ROUTE,utilityFenceClearance} from "./plot-layout.mjs";
 import {seasonalSun} from "./seasonal-sun.mjs";
 import {nativeHydraulicPickPlan} from "./native-hydraulic-controls.mjs";
-import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite,placementSweep,relocateRouteSamples,placementCenterInsideSite} from "./visual-layout.mjs";
+import {solarPostMount,dragPlacementTarget,changedPlacement,footprintInsideSite,relocateRouteSamples,placementCenterInsideSite} from "./visual-layout.mjs";
 import {nativeCoopRoofPlacement,nativeCoopGableProfile} from "./coop-roof-geometry.mjs";
 
 /**
@@ -1585,13 +1585,15 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         }
       }
     }
-    if(pointerMap.size>=2){gestureMoved=true;cancelDrag();const p=[...pointerMap.values()];
+    if(pointerMap.size>=2){gestureMoved=true;trackedAnimalId=null;cancelDrag();const p=[...pointerMap.values()];
       pinchDistance=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);pinchCenter={x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2};}
   });
   canvas.addEventListener("pointermove",e=>{
     const p=pointerMap.get(e.pointerId);if(!p)return;
     const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
-    if(Math.hypot(p.x-p.x0,p.y-p.y0)>6){
+    // After a pinch, the remaining finger must lift before a new orbit begins.
+    if(p.suppressSingle&&pointerMap.size===1)return;
+    if(Math.hypot(p.x-p.x0,p.y-p.y0)>(e.pointerType==="touch"?9:4)){
       gestureMoved=true;trackedAnimalId=null;
     }
     if(dragging && pointerMap.size===1 && dragging.pointerId===e.pointerId){
@@ -1606,15 +1608,9 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
         if(gestureMoved){
           const target=dragPlacementTarget(hit.point,{x:dragging.offsetX,z:dragging.offsetZ});
           canvas.style.cursor="grabbing";
-          const root=editableObjects.get(dragging.id).root;
-          let clear=true;
-          // Validate intermediate footprints, not just the final cursor location.
-          // A fast pointer cannot jump a building or fence in a single frame.
-          for(const point of placementSweep(root.position,target)){
-            if(!moveVisualObject(dragging.id,point.x,point.z,false)){clear=false;break;}
-            dragging.moved=dragging.moved||changedPlacement(dragging.originalPosition,root.position);
-          }
-          if(clear){
+          // This is a layout editor, not physical object transport. Only the
+          // destination needs to be usable; users can move across obstacles.
+          if(moveVisualObject(dragging.id,target.x,target.z,false)){
             dragging.moved=true;dragging.blocked=false;
             dragFeedback("Moving object · "+target.x.toFixed(2)+", "+target.z.toFixed(2)+" m");
           }else{
@@ -1651,8 +1647,11 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   canvas.addEventListener("pointerup",e=>{
     if(!pointerMap.has(e.pointerId))return;
     const wasPan=pointerMap.get(e.pointerId).pan;
+    const wasMulti=pointerMap.size>1;
     pointerMap.delete(e.pointerId);
+    if(wasMulti&&pointerMap.size===1)for(const remaining of pointerMap.values())remaining.suppressSingle=true;
     if(pointerMap.size<2){pinchDistance=null;pinchCenter=null;}
+    else if(wasMulti){const pair=[...pointerMap.values()];pinchDistance=Math.hypot(pair[0].x-pair[1].x,pair[0].y-pair[1].y);pinchCenter={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};}
     if(wasPan)return;
     if(dragging&&dragging.pointerId===e.pointerId){
       const movedObject=editableObjects.get(dragging.id);
@@ -1671,7 +1670,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
       (e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1
     );
     ray.setFromCamera(coords,camera);
-    if(editorEnabled&&pendingPlaceType){
+    if(pendingPlaceType){
       const ground=ray.intersectObject(terrainMesh,true)[0];
       if(ground){
         try{
@@ -1712,15 +1711,45 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   });
   const cancelPointer=e=>{
     if(!pointerMap.has(e.pointerId))return;
+    const wasMulti=pointerMap.size>1;
     pointerMap.delete(e.pointerId);pinchDistance=null;pinchCenter=null;gestureMoved=true;
+    // Rebase a surviving pinch pair after cancellation of a third contact.
+    if(pointerMap.size>=2){
+      const pair=[...pointerMap.values()];
+      pinchDistance=Math.max(2,Math.hypot(pair[0].x-pair[1].x,pair[0].y-pair[1].y));
+      pinchCenter={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};
+    }
+    if(wasMulti&&pointerMap.size===1)for(const remaining of pointerMap.values())remaining.suppressSingle=true;
     if(dragging?.pointerId===e.pointerId)cancelDrag();
   };
   canvas.addEventListener("pointercancel",cancelPointer);
   canvas.addEventListener("lostpointercapture",cancelPointer);
+  // A backgrounded tab or lost window focus must never leave a live drag.
+  function abortPointerGesture(){
+    cancelDrag();
+    const ids=[...pointerMap.keys()];
+    pointerMap.clear();
+    pinchDistance=null;pinchCenter=null;gestureMoved=true;
+    for(const id of ids){
+      if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+    }
+  }
+  window.addEventListener("blur",abortPointerGesture);
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden)abortPointerGesture();
+  });
   canvas.addEventListener("contextmenu",e=>e.preventDefault());
   canvas.addEventListener("wheel",e=>{
-    e.preventDefault();trackedAnimalId=null;
-    const delta=Math.exp(e.deltaY*.0011);
+    e.preventDefault();
+    // Zoom remains available during a drag. Rebase the grab offset as the
+    // camera eases, so zoom alone does not relocate the selected object.
+    if(dragging)dragging.rebaseCamera=true;
+    trackedAnimalId=null;
+    // Wheel deltas can be pixels, lines or pages depending on the device.
+    // Normalize before zooming and bound individual events to avoid jumps.
+    const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1);
+    if(!Number.isFinite(pixels))return;
+    const delta=Math.exp(THREE.MathUtils.clamp(pixels*.0011,-.25,.25));
     const d=toEye.clone().sub(toLook);
     d.multiplyScalar(delta).clampLength(view==="farm"?2.8:8,140);
     toEye.copy(toLook).add(d);cameraFloor(toEye);
@@ -1798,7 +1827,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   let outlineSignature="",outlineRoot=null;
   function updateSelectionOutline(){
     const root=editableObjects.get(selectedEditId)?.root;
-    selectionOutline.visible=Boolean(editorEnabled&&root);
+    selectionOutline.visible=Boolean(root);
     if(!selectionOutline.visible)return;
     const signature=[root.position.x,root.position.y,root.position.z,root.rotation.y,root.children.length].join("|");
     if(root!==outlineRoot||signature!==outlineSignature){
@@ -1963,9 +1992,9 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   }
   // The original Water editor exits placement mode on Escape.
   document.addEventListener("keydown",e=>{
-    if(e.key==="Escape"){cancelPlacement();return;}
-    if(!editorEnabled||e.defaultPrevented||e.altKey)return;
-    if(e.target?.closest?.("input,textarea,select,button,[contenteditable]"))return;
+    if(e.defaultPrevented||e.target?.closest?.("input,textarea,select,button,[contenteditable]"))return;
+    if(e.key==="Escape"){if(cancelPlacement())e.preventDefault();return;}
+    if(e.altKey)return;
     if(!canvas.matches(":focus"))return;
     if(e.ctrlKey||e.metaKey){
       const key=e.key.toLowerCase();
@@ -2035,18 +2064,14 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(!obj)throw new RangeError("No object selected");
     if(Math.abs(delta)<1e-7)return selectVisualObject(selectedEditId);
     const before=visualLayout(),prior=obj.root.rotation.y;
-    const sweep=Math.sign(delta)*Math.min(Math.abs(delta),Math.PI*2);
-    const steps=Math.max(1,Math.ceil(Math.abs(sweep)/(Math.PI/36)));
-    for(let i=1;i<=steps;i++){
-      obj.root.rotation.y=prior+sweep*i/steps;
-      groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
-      if(!insidePlacement(obj.root,selectedEditId)){
-        obj.root.rotation.y=prior;groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
-        throw new RangeError("Rotation blocked by surrounding equipment or terrain");
-      }
-    }
+    // Layout rotation is an edit, not a physical swept motion.
     obj.root.rotation.y=Math.atan2(Math.sin(prior+delta%(2*Math.PI)),Math.cos(prior+delta%(2*Math.PI)));
     groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
+    if(!insidePlacement(obj.root,selectedEditId)){
+      obj.root.rotation.y=prior;
+      groundEditableRoot(obj.root,obj.root.position.x,obj.root.position.z);
+      throw new RangeError("Choose a heading with a clear final footprint");
+    }
     if(Math.abs(delta%(2*Math.PI))>=1e-7)registerUndo(before);
     return selectVisualObject(selectedEditId);
   }
@@ -2062,17 +2087,8 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     if(!placementCenterInsideSite(x,z))throw new RangeError("Placement outside editable terrain");
     const before=visualLayout(),old=obj.root.position.clone();
     if(!changedPlacement(old,{x,z}))return selectVisualObject(selectedEditId);
-    // Coordinate entry and arrow controls obey the same swept collision rules as drag.
-    try{
-      for(const point of placementSweep(old,{x,z})){
-        if(!moveVisualObject(selectedEditId,point.x,point.z,false))
-          throw new RangeError("Move blocked by terrain, enclosure or building");
-      }
-    }catch(error){
-      groundEditableRoot(obj.root,old.x,old.z);
-      obj.root.updateMatrixWorld(true);
-      throw error;
-    }
+    if(!moveVisualObject(selectedEditId,x,z,false))
+      throw new RangeError("Choose a clear destination on the terrain");
     registerUndo(before);
     return selectVisualObject(selectedEditId);
   }
@@ -2139,7 +2155,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
   const visualEditor=Object.freeze({
     setEditMode(on){
       editorEnabled=Boolean(on);
-      if(!editorEnabled){pendingPlaceType=null;cancelDrag();gestureMoved=true;}
+      if(!editorEnabled&&dragging){cancelDrag();gestureMoved=true;}
       return editorEnabled;
     },
     list:()=>[...editableObjects].map(([id,e])=>({id,label:e.root.userData.label,
@@ -2353,6 +2369,19 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     eye.lerp(toEye,cameraBlend);focus.lerp(toLook,cameraBlend);
     cameraFloor(eye);
     camera.position.copy(eye);camera.lookAt(focus);
+    if(dragging?.rebaseCamera){
+      const pointer=pointerMap.get(dragging.pointerId),root=editableObjects.get(dragging.id)?.root;
+      if(pointer&&root){
+        camera.updateMatrixWorld(true);
+        const rect=canvas.getBoundingClientRect();
+        ray.setFromCamera(new THREE.Vector2(
+          (pointer.x-rect.left)/rect.width*2-1,
+          -(pointer.y-rect.top)/rect.height*2+1),camera);
+        const ground=ray.intersectObject(terrainMesh,true)[0];
+        if(ground){dragging.offsetX=root.position.x-ground.point.x;dragging.offsetZ=root.position.z-ground.point.z;}
+      }
+      if(eye.distanceToSquared(toEye)<1e-6&&focus.distanceToSquared(toLook)<1e-6)dragging.rebaseCamera=false;
+    }
     // Farm Simulator world/agents.js and world/physics.js inspired species-specific
     // movement: chickens step and peck, rabbits hop; at night they settle.
     // No visual dice are shared with the Farm biological RNG.

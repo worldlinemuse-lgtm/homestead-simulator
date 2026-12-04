@@ -129,9 +129,10 @@ try:
             page.locator("#utilityLiveShortcut").click()
             assert page.evaluate("document.activeElement.id")=="scenarioControls"
             assert "change the connected experimental" in page.locator("#scenarioControls").inner_text().lower()
-            page.locator("#utilitiesBtn").click()
-            page.locator("#utilityLayoutShortcut").click()
+            page.locator("#arrangeBtn").click()
             assert page.evaluate("document.activeElement.id")=="objectEditor"
+            assert page.locator("#objectAddNow").is_visible()
+            assert page.locator("#objectRotate").is_visible()
             assert before_tool_navigation==page.evaluate("JSON.stringify(window.HomesteadApp.snapshot())"), (
                 "Utility navigation changed numerical scenario state",mobile)
             page.locator("#closeInspector").click()
@@ -971,7 +972,7 @@ try:
             # Center the selected object using the actual inspector button.
             checkpoint("editor:center-camera-selection")
             page.locator("#objectList").select_option(placed["id"])
-            page.locator("#objectEditor details summary").click()
+            assert page.locator("#objectX").is_visible()
             focus_before=page.evaluate("""() => ({
                 model:JSON.stringify(window.HomesteadApp.snapshot()),
                 editor:window.HomesteadApp.edit(),
@@ -1025,7 +1026,7 @@ try:
             checkpoint("editor:incremental-edits-preserve-independent-drafts")
             discard=page.locator("#objectDiscardDraft")
             read_item=lambda: page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
-            page.locator("#objectMoveStep").select_option("0.25")
+            page.locator("#objectMoveStep").fill("0.25")
             draft_heading.fill("123")
             page.locator("#objectRight").click()
             nudged=read_item()
@@ -1037,7 +1038,7 @@ try:
             draft_x.fill(str(round(nudged["x"]+0.25,2)))
             draft_z.fill(str(round(nudged["z"],2)))
             pending_xy=(draft_x.input_value(),draft_z.input_value())
-            page.locator("#objectAngleStep").fill("15")
+            page.locator("#objectAngleStep").fill("375.5")
             page.locator("#objectRotate").click()
             rotated=read_item()
             assert abs(rotated["x"]-nudged["x"])<1e-8 and abs(rotated["z"]-nudged["z"])<1e-8
@@ -1061,6 +1062,44 @@ try:
                     return {layout:app.editList(),undo:e.undoCount,redo:e.redoCount,
                             selected:e.selectedId,model:JSON.stringify(app.snapshot())};
                 }""")
+            checkpoint("editor:dirty-field-escape-and-enter")
+            page.locator("#objectType").select_option("compost")
+            page.locator("#objectAdd").click()
+            pending=page.evaluate("window.HomesteadApp.edit().pendingPlaceType")
+            assert pending=="compost",pending
+            # Add closes the inspector to expose the terrain. Reopen it without
+            # cancelling placement, as in the inventory cancellation regression.
+            assert page.locator("#inspector").is_hidden()
+            page.locator("#inspectBtn").click()
+            assert page.locator("#inspector").is_visible()
+            assert page.evaluate("window.HomesteadApp.edit().selectedId")==placed["id"]
+            assert page.evaluate("window.HomesteadApp.edit().pendingPlaceType")==pending
+            assert draft_x.is_visible() and draft_x.is_enabled()
+            committed_x=draft_x.input_value()
+            before_escape=history_state()
+            draft_x.fill(str(float(committed_x)+0.25))
+            draft_x.press("Escape")
+            assert draft_x.input_value()==committed_x
+            assert history_state()==before_escape
+            assert page.evaluate("window.HomesteadApp.edit().pendingPlaceType")==pending
+            assert page.locator("#objectCancelPlace").is_enabled()
+            page.locator("#objectCancelPlace").click()
+            assert not page.evaluate("window.HomesteadApp.edit().pendingPlaceType")
+            assert history_state()==before_escape
+            draft_heading.fill("123")
+            draft_x.fill(str(round(draft_before["x"]+0.25,2)))
+            expected_x=float(draft_x.input_value())
+            draft_x.press("Enter")
+            entered=read_item()
+            assert abs(entered["x"]-expected_x)<0.011
+            assert abs(entered["z"]-draft_before["z"])<0.011
+            assert abs(entered["angle"]-draft_before["angle"])<1e-8
+            assert draft_heading.input_value()=="123"
+            assert history_state()["undo"]==before_escape["undo"]+1
+            page.locator("#objectUndo").click()
+            assert read_item()==draft_before
+            page.locator("#objectDiscardDraft").evaluate("el => { if (!el.disabled) el.click(); }")
+            assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
             swapped=history_state()
             # A real focused coordinate field must retain native editing shortcuts.
             field=page.locator("#objectX")
@@ -1074,19 +1113,17 @@ try:
             for shortcut in ("Control+z","Meta+z","Control+Shift+z","Meta+Shift+z","Control+y"):
                 page.keyboard.press(shortcut)
                 assert history_state()==swapped,shortcut
-            checkpoint("editor:disabled-mutation-controls")
+            checkpoint("editor:orbit-preference-keeps-tools-available")
             page.locator("#editMode").uncheck()
-            for control in ("objectAdd","objectSwap","objectRemove","objectUndo",
-                            "objectRedo","objectMoveTo","objectSetHeading","objectLeft",
+            for control in ("objectAddNow","objectAdd","objectSwap","objectRemove","objectUndo",
+                            "objectMoveTo","objectSetHeading","objectLeft",
                             "objectRight","objectUp","objectDown","objectRotate","objectRotateBack"):
-                assert page.locator("#"+control).is_disabled(),control
-            page.locator("#world").focus()
-            for shortcut in ("Control+z","Meta+z","Control+Shift+z","Control+y",
-                             "ArrowLeft","ArrowRight","ArrowUp","ArrowDown"):
-                page.keyboard.press(shortcut)
-                assert history_state()==swapped,shortcut
-            page.locator("#editMode").check()
+                assert page.locator("#"+control).is_enabled(),control
+            page.locator("#objectUndo").click()
+            assert history_state()["undo"]==swapped["undo"]-1
+            page.locator("#objectRedo").click()
             assert history_state()==swapped
+            page.locator("#editMode").check()
             # Explicitly scope the shortcut to the focusable world canvas.
             page.locator("#world").focus()
             assert page.evaluate("document.activeElement.id")== "world"
@@ -1361,8 +1398,8 @@ try:
             assert metrics["nativeSteps"]>=0 and metrics["enclosureCount"]>=3
             print(f"3D visual performance mobile={mobile}: {metrics}",flush=True)
             page.close()
-        # NARROW UTILITY DISCOVERY REGRESSION: six top-level actions remain
-        # independently tappable at a 320 px viewport without clipped text.
+        # NARROW NAVIGATION REGRESSION: the four areas and three shortcuts
+        # have separate, reachable touch targets even at a 320 px viewport.
         if viewport_mode == 'desktop':
             checkpoint('desktop:completed')
             print('PASS: desktop browser verification; mobile and 320px coverage run in separate matrix job',flush=True)
@@ -1372,14 +1409,25 @@ try:
             narrow=browser.new_page(viewport={"width":320,"height":720},device_scale_factor=1)
             narrow.goto("http://127.0.0.1:%d/"%server.server_port,wait_until="load")
             narrow.wait_for_function("window.HomesteadApp && window.HomesteadApp.snapshot().farm.counts.n>0",timeout=40000)
-            buttons=narrow.locator("header nav button")
-            assert buttons.count()==6
-            for i in range(buttons.count()):
-                rect=buttons.nth(i).bounding_box()
+            header=narrow.locator("header nav")
+            expected=(
+                '[data-view="overview"]','[data-view="energy"]',
+                '[data-view="water"]','[data-view="farm"]',
+                '#arrangeBtn','#utilitiesBtn','#inspectBtn',
+            )
+            assert header.locator("button").count()==len(expected)
+            for selector in expected:
+                button=header.locator(selector)
+                assert button.count()==1 and button.is_visible() and button.is_enabled(), selector
+                rect=button.bounding_box()
                 assert rect and rect["x"]>=-1 and rect["x"]+rect["width"]<=321, (
-                    "Narrow utility navigation is clipped",i,rect)
-                assert rect["height"]>=40,("Narrow navigation tap targets too short",i,rect)
-            narrow.locator("#utilitiesBtn").click()
+                    "Narrow navigation is clipped",selector,rect)
+                assert rect["height"]>=40,("Narrow navigation tap target too short",selector,rect)
+            header.locator("#arrangeBtn").click()
+            assert narrow.locator("#objectEditor").is_visible()
+            assert narrow.evaluate("document.activeElement.id")=="objectEditor"
+            narrow.locator("#closeInspector").click()
+            header.locator("#utilitiesBtn").click()
             assert narrow.locator("#inspector").is_visible()
             assert narrow.locator("#nativeUtilityList button").first.get_attribute("data-utility-id").startswith(
                 "water.preset.")
