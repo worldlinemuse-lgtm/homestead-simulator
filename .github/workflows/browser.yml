@@ -14,10 +14,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        viewport: [desktop, mobile]
-    # Desktop's 70-day native animal/GPU regression requires ~14 minutes on hosted Chromium.
-    # Preserve all 70 days and numerical assertions; allow headroom for runner variance.
-    timeout-minutes: 20
+        include:
+          - viewport: desktop
+            timeout_minutes: 30
+          - viewport: mobile
+            timeout_minutes: 20
+    # Desktop's 70-day regression can reach the old 20-minute cap before cleanup.
+    timeout-minutes: ${{ matrix.timeout_minutes }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
