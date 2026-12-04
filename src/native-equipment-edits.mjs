@@ -79,3 +79,20 @@ export function addConnectedOriginalWaterEquipment(draft,core,{id,type,from,to,x
   draft.water=staged.water;
   return draft;
 }
+
+/** Remove an empty component and its incident pipes in one transaction.
+ * Liquid-bearing components remain protected by the original inventory editor.
+ */
+export function removeConnectedOriginalWaterEquipment(draft,core,id){
+  const water=draft?.water;
+  if(!Array.isArray(water?.parts)||!Array.isArray(water.pipes))
+    throw new TypeError("Original Water world required");
+  const part=water.parts.find(p=>p.id===id);
+  if(!part||part.rt?.vol!==0)throw new RangeError("Native component must be empty before removal");
+  const staged={water};
+  for(const pipe of water.pipes.filter(p=>p.from===id||p.to===id))
+    editHydraulicLinkInventory(staged,"remove",{id:pipe.id},core);
+  editHydraulicPartInventory(staged,"remove",{id},core);
+  draft.water=staged.water;
+  return draft;
+}
