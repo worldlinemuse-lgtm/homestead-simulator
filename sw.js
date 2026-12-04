@@ -1,10 +1,10 @@
 /* Homestead-only offline caching, isolated from other Worldline Muse Pages repos. */
-const NAME="homestead-3d-2026-11-29-v14",PREFIX="homestead-3d-";
+const NAME="homestead-3d-2026-12-02-v15",PREFIX="homestead-3d-";
 const FILES=[
  "./","./index.html",
  "./src/coordinator.js","./src/main.js","./src/scene.js",
  "./src/ui-polish.css","./src/resource-contract.js",
- "./src/sim-clock.mjs","./src/visual-layout.mjs","./src/seasonal-sun.mjs",
+ "./src/sim-clock.mjs","./src/visual-layout.mjs","./src/visual-layout-storage.mjs","./src/seasonal-sun.mjs",
  "./src/visual-motion.mjs","./src/plot-layout.mjs","./src/coop-roof-geometry.mjs",
  "./src/native-ledger.mjs","./src/utility-registry.mjs",
  "./src/native-minute-exchange.mjs","./src/native-solar-minute.mjs",

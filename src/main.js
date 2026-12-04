@@ -1,3 +1,4 @@
+import {LAYOUT_STORAGE_KEY,saveLayout,loadLayout} from "./visual-layout-storage.mjs";
 import {makeScene} from "./scene.js";
 import {installFarmNativeStudy} from "./farm-study-ui.mjs";
 import {nativeLedgerCsv} from "./native-ledger.mjs";
@@ -576,6 +577,15 @@ $("objectDuplicate").addEventListener("click",()=>runEdit(()=>scene.editor.dupli
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
+for(const [label,action] of [
+ ["Save layout",()=>{saveLayout(localStorage,scene.editor.layout());editMessage("Layout saved on this device");}],
+ ["Load layout",()=>{const layout=loadLayout(localStorage);scene.editor.restoreLayout(layout);refreshObjectEditor();redraw(activeSnapshot());editMessage("Saved layout restored");}],
+ ["Clear saved layout",()=>{if(window.confirm("Clear the saved layout? The current scene stays unchanged.")){localStorage.removeItem(LAYOUT_STORAGE_KEY);editMessage("Saved layout cleared");}}]
+]){
+ const button=document.createElement("button");button.type="button";button.textContent=label;button.style.minHeight="44px";
+ $("objectRedo").parentElement.append(button);
+ button.addEventListener("click",()=>{try{action();}catch(error){editMessage(error.message,true);}});
+}
 
 $("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
  const field=$("objectHeading"),heading=Number(field.value);
