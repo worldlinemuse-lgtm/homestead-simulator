@@ -540,7 +540,7 @@ $("editMode").addEventListener("change",()=>{
 $("objectFilter").addEventListener("input",refreshObjectEditor);
 $("objectFilter").addEventListener("keydown",e=>{
  if(e.key==="Escape"&&e.currentTarget.value){e.preventDefault();e.currentTarget.value="";refreshObjectEditor();}
- if(e.key==="Enter"){const list=$("objectList");if(list.options.length===1){e.preventDefault();runEdit(()=>scene.editor.select(list.options[0].value));}}
+ if(e.key==="Enter"){const query=e.currentTarget.value.trim().toLowerCase();const matches=scene.editor.list().filter(item=>!query||[item.label,item.id,item.type].some(value=>String(value).toLowerCase().includes(query)));if(matches.length===1){e.preventDefault();runEdit(()=>scene.editor.select(matches[0].id));}}
 });
  // Keyboard history shortcuts are scoped to the layout editor or canvas;
  // never intercept native text editing, browser shortcuts or unrelated tools.
