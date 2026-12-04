@@ -951,9 +951,11 @@ try:
             query=target["id"].lower()
             page.locator("#objectFilter").fill(query)
             assert_inventory(query,selected["id"])
-            page.locator("#objectList").select_option(target["id"])
+            assert page.locator("#objectList option").count()==2, "Current selection must remain pinned beside the sole match"
+            page.locator("#objectFilter").press("Enter")
             assert_inventory(query,target["id"])
-            page.locator("#objectFilter").fill("")
+            page.locator("#objectFilter").press("Escape")
+            assert page.locator("#objectFilter").input_value()==""
             assert_inventory("",target["id"])
             page.locator("#objectList").select_option(selected["id"])
             assert_inventory("",selected["id"])
