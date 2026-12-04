@@ -69,6 +69,26 @@ def verify(browser, origin, kind):
             placed["id"],
         )
         assert restored == placed, (kind, placed, restored)
+        # A schema-valid but physically impossible prop must reject the entire restore.
+        before = page.evaluate("""() => window.HomesteadApp.editList().map(
+            ({id,type,x,z,angle}) => ({id,type,x,z,angle}))""")
+        page.evaluate("""() => {
+            const key = "homestead.visual-layout.v1";
+            const saved = JSON.parse(localStorage.getItem(key));
+            const ids = new Set(saved.layout.props.map(p => p.id));
+            let serial = 999999999;
+            while (ids.has("prop-" + serial)) serial--;
+            saved.layout.props.push({
+                id: "prop-" + serial, type: "planter", x: 999, z: 999, angle: 0
+            });
+            localStorage.setItem(key, JSON.stringify(saved));
+        }""")
+        page.get_by_role("button", name="Load layout", exact=True).click()
+        expect(page.locator("#editStatus")).to_contain_text("Saved layout collides or exceeds terrain")
+        after = page.evaluate("""() => window.HomesteadApp.editList().map(
+            ({id,type,x,z,angle}) => ({id,type,x,z,angle}))""")
+        assert after == before, (kind, before, after)
+        print(f"PASS: {kind} rejected impossible saved layout without changing geometry")
         assert not errors, (kind, errors)
         print(f"PASS: {kind} restored object identity, position and heading offline")
 
