@@ -1,5 +1,5 @@
 /* Homestead-only offline caching, isolated from other Worldline Muse Pages repos. */
-const NAME="homestead-3d-2026-11-24-v12",PREFIX="homestead-3d-";
+const NAME="homestead-3d-2026-11-29-v14",PREFIX="homestead-3d-";
 const FILES=[
  "./","./index.html",
  "./src/coordinator.js","./src/main.js","./src/scene.js",
@@ -11,7 +11,7 @@ const FILES=[
  "./src/native-water-minute.mjs","./src/native-farm-minute.mjs",
  "./src/native-coupled-runtime.mjs","./src/native-solar-browser.mjs",
  "./src/native-browser-homestead.mjs","./src/native-world-console.mjs",
- "./src/native-world-view-binding.mjs","./src/native-scene-bridge.mjs",
+ "./src/native-hydraulic-controls.mjs","./src/native-world-view-binding.mjs","./src/native-scene-bridge.mjs",
  "./src/native-scene-projection.mjs","./src/native-3d-mode.mjs",
  "./src/native-solar-calendar.mjs","./src/native-equipment-edits.mjs",
  "./vendor/solar-original-runtime.html",

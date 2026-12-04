@@ -44,16 +44,21 @@ export function originalFarmDemandPerMinute(farm, checkpoint) {
     if (checkpoint) farm.restoreCheckpoint(clone(checkpoint));
     const daily = farm.snapshot().daily;
     if (!daily) throw new TypeError("Original Farm daily resource demand unavailable");
-    const waterWh = valid("Farm water gallons per day",daily.waterGal) * GAL_TO_L / MINUTES_PER_DAY;
+    const waterRequiredL = valid("Farm water gallons per day",daily.waterGal) * GAL_TO_L / MINUTES_PER_DAY;
     const equipment = farm.equipmentSnapshot();
     if (!Array.isArray(equipment)) throw new TypeError("Native Farm equipment list unavailable");
-    const equipmentDemand = equipment.map(item => ({
-      id:String(item.id),type:item.type,
-      requestedWh:valid("Farm equipment native daily Wh",item.nativeDailyDemandWh) / MINUTES_PER_DAY
-    }));
+    const identities = new Set();
+    const equipmentDemand = equipment.map(item => {
+      const id=String(item.id);
+      if(item.id==null || !id.trim() || identities.has(id))
+        throw new RangeError("Invalid or duplicate Farm equipment identity");
+      identities.add(id);
+      return {id,type:item.type,
+        requestedWh:valid("Farm equipment native daily Wh",item.nativeDailyDemandWh) / MINUTES_PER_DAY};
+    });
     const electricityWh = equipmentDemand.reduce((s,item) => s + item.requestedWh,0);
     valid("Farm equipment electricity Wh",electricityWh);
-    return {waterRequiredL:waterWh,electricityRequestedWh:electricityWh,equipment:equipmentDemand};
+    return {waterRequiredL,electricityRequestedWh:electricityWh,equipment:equipmentDemand};
   } finally {farm.restoreCheckpoint(was);}
 }
 
@@ -95,11 +100,14 @@ export function createOriginalFarmMinuteStep(farm) {
       for (const e of demand.equipment) {
         const served = Math.min(e.requestedWh,remainingWh);
         remainingWh -= served;
-        equipmentMinute.push({id:e.id,type:e.type,requestedWh:e.requestedWh,servedWh:served});
-        const total = totals.equipment[e.id] || {requestedWh:0,servedWh:0};
+        equipmentMinute.push({id:e.id,type:e.type,requestedWh:e.requestedWh,servedWh:served,unservedWh:e.requestedWh-served});
+        const total = Object.hasOwn(totals.equipment,e.id) ? totals.equipment[e.id] : {requestedWh:0,servedWh:0};
+        valid("Farm equipment cumulative requestedWh",total.requestedWh);
+        valid("Farm equipment cumulative servedWh",total.servedWh);
+        if(total.servedWh>total.requestedWh+EPS) throw new RangeError("Farm equipment cumulative over-delivery");
         total.requestedWh += e.requestedWh;
         total.servedWh += served;
-        totals.equipment[e.id] = total;
+        Object.defineProperty(totals.equipment,e.id,{value:total,writable:true,enumerable:true,configurable:true});
       }
       if (Math.abs(remainingWh) > EPS) throw new Error("Farm native equipment allocation did not reconcile");
       let advancedDay = false, completedDay = null, nextTotals = totals;

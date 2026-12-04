@@ -9,6 +9,7 @@
  * enabled only if the minute's full electrical allocation is delivered.
  * Gravity-fed flows remain governed by the original hydraulic solver.
  */
+export const isNativePump = part => ["pump_sky","pump_vevor","pump_chapin"].includes(part?.type);
 const EPS = 1e-7;
 const validate = (name, x) => {
   if (!Number.isFinite(x) || x < 0) throw new RangeError(name + " must be finite and nonnegative");
@@ -22,10 +23,14 @@ export const ORIGINAL_WATER_ENGINE_BLOB = "e3e516aa462272d83442acc7904e5592eeb9f
  * @param {number} options.pumpPressurePsi
  * @param {string} [options.pumpId] - exact model part ID; defaults to first pump_sky
  */
-export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId} = {}) {
+export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId, pumps} = {}) {
   if (!core || typeof core.cloneWorld !== "function" || typeof core.step !== "function")
     throw new TypeError("Original Water cloneWorld/step engine required");
-  validate("pumpPressurePsi", pumpPressurePsi);
+  if (!pumps) validate("pumpPressurePsi", pumpPressurePsi);
+  if (pumps) {
+    if (!Array.isArray(pumps) || new Set(pumps.map(p=>p.id)).size !== pumps.length) throw new TypeError("Invalid pump list");
+    for (const p of pumps) { validate("pump pressure",p.psi); if(typeof p.id!=="string" || !p.id) throw new TypeError("Invalid pump ID"); }
+  }
   if (pumpId !== undefined && (typeof pumpId !== "string" || !pumpId))
     throw new TypeError("Invalid Water pump ID");
 
@@ -39,19 +44,30 @@ export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId} = 
     if (!world || world === state || !Array.isArray(world.parts))
       throw new Error("Original Water engine did not isolate state");
     const before = validate("cumulative native water production", world.produced);
-    const pump = world.parts.find(p => pumpId ? String(p.id) === pumpId : p.type === "pump_sky");
-    // Never silently route power to a missing or non-pump component. This
-    // also protects zero-load hours, when a broken 3D-to-source identity would
-    // otherwise go unnoticed until the pump was enabled.
-    if (!pump || pump.type !== "pump_sky")
-      throw new Error("Original Water pump identity missing or not a pump_sky");
-    const pumpEnabled = !!pump && requestedWh > 0 &&
-      deliveredWh + EPS >= requestedWh && pumpPressurePsi > 0;
-    if (pump) {
-      if (!pump.params || typeof pump.params !== "object")
-        throw new TypeError("Invalid native Water pump settings");
-      pump.params.psi = pumpEnabled ? pumpPressurePsi : 0;
-    }
+    const configured = pumps ?? [{id:pumpId ?? String(world.parts.find(p=>isNativePump(p))?.id),psi:pumpPressurePsi}];
+    const active = configured.map(config=>{
+      const part=world.parts.find(p=>String(p.id)===config.id);
+      if(!part || !isNativePump(part) || !part.params) throw new Error("Original Water pump identity missing or not a source pump");
+      return {part,psi:config.psi,id:config.id,requestedWh:config.requestedWh};
+    });
+    const explicit=active.every(p=>p.requestedWh!==undefined);
+    if(!explicit && active.some(p=>p.requestedWh!==undefined)) throw new Error("Mixed pump demand configuration");
+    const count=active.filter(p=>p.psi>0).length;
+    for(const p of active) p.requestedWh=validate("pump requested Wh",explicit?p.requestedWh:(p.psi>0&&count?requestedWh/count:0));
+    if(Math.abs(active.reduce((s,p)=>s+p.requestedWh,0)-requestedWh)>EPS) throw new Error("Pump demand mismatch");
+    let remaining=deliveredWh;
+    const pumpAllocations=active.map(p=>{
+      const servedWh=Math.min(remaining,p.requestedWh);
+      remaining=Math.max(0,remaining-servedWh);
+      const enabled=p.psi>0&&p.requestedWh>0&&servedWh+EPS>=p.requestedWh;
+      p.part.params.psi=enabled?p.psi:0;
+      return {id:p.id,requestedWh:p.requestedWh,servedWh,unservedWh:Math.max(0,p.requestedWh-servedWh),enabled};
+    });
+    if(Math.abs(pumpAllocations.reduce((s,p)=>s+p.servedWh,0)-deliveredWh)>EPS) throw new Error("Pump allocation mismatch");
+    const pumpEnabled=pumpAllocations.some(p=>p.enabled);
+    // Unmetered pumps must never generate pressure.
+    const excluded=world.parts.filter(p=>isNativePump(p)&&!active.some(a=>a.part===p)).map(part=>({part,psi:part.params.psi}));
+    for(const p of excluded) p.part.params.psi=0;
     // Advance exactly one native minute using its own bounded hydraulic
     // timesteps. The solver can shorten a step to avoid emptying/overfilling.
     let elapsed = 0, iterations = 0;
@@ -66,7 +82,7 @@ export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId} = 
     }
     // Brownout pressure suppression is temporary, not an operator setting.
     // Keep the configured PSI for the next minute after a power interruption.
-    if (pump) pump.params.psi = pumpPressurePsi;
+    for(const p of [...active,...excluded]) p.part.params.psi=p.psi;
     const produced = validate("cumulative native water production", world.produced);
     if (produced + EPS < before)
       throw new RangeError("Original Water production moved backwards");
@@ -76,7 +92,7 @@ export function createOriginalWaterMinuteStep(core, {pumpPressurePsi, pumpId} = 
       native: {
         source: "water-purification-simulator/source/engine.js",
         sourceBlob: ORIGINAL_WATER_ENGINE_BLOB,
-        pumpEnabled, elapsedSeconds: elapsed,
+        pumpEnabled, pumpAllocations, elapsedSeconds: elapsed,
         hydraulicSubsteps: iterations
       }
     };

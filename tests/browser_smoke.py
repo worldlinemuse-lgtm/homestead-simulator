@@ -129,9 +129,10 @@ try:
             page.locator("#utilityLiveShortcut").click()
             assert page.evaluate("document.activeElement.id")=="scenarioControls"
             assert "change the connected experimental" in page.locator("#scenarioControls").inner_text().lower()
-            page.locator("#utilitiesBtn").click()
-            page.locator("#utilityLayoutShortcut").click()
+            page.locator("#arrangeBtn").click()
             assert page.evaluate("document.activeElement.id")=="objectEditor"
+            assert page.locator("#objectAddNow").is_visible()
+            assert page.locator("#objectRotate").is_visible()
             assert before_tool_navigation==page.evaluate("JSON.stringify(window.HomesteadApp.snapshot())"), (
                 "Utility navigation changed numerical scenario state",mobile)
             page.locator("#closeInspector").click()
@@ -881,18 +882,262 @@ try:
             start=page.evaluate("(id) => window.HomesteadApp.editProject(id)",placed["id"])
             end=page.evaluate("(p) => window.HomesteadApp.editGroundScreen(p.x+1,p.z)",placed)
             assert start["visible"] and end["visible"],(start,end)
-            page.mouse.move(start["x"],start["y"])
-            page.mouse.down()
-            page.mouse.move(end["x"],end["y"],steps=12)
-            page.mouse.up()
+            # Cancel a real drag in progress; no changed coordinates or undo entry.
+            checkpoint("editor:cancel-drag")
+            undo_before=editor["undoCount"]
+            if mobile:
+                touch=page.context.new_cdp_session(page)
+                def touch_event(kind,points):
+                    touch.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":points})
+                def finger(p):
+                    return {"x":p["x"],"y":p["y"],"id":1}
+                touch_event("touchStart",[finger(start)])
+                touch_event("touchMove",[finger(end)])
+                touch_event("touchCancel",[])
+            else:
+                page.mouse.move(start["x"],start["y"])
+                page.mouse.down()
+                page.mouse.move(end["x"],end["y"],steps=12)
+                page.keyboard.press("Escape")
+                page.mouse.up()
+            cancelled=page.evaluate("(id) => window.HomesteadApp.editList().find(x => x.id===id)",placed["id"])
+            assert abs(cancelled["x"]-placed["x"])<1e-8 and abs(cancelled["z"]-placed["z"])<1e-8,(placed,cancelled)
+            assert page.evaluate("window.HomesteadApp.edit().undoCount")==undo_before
+            checkpoint("editor:touch-drag" if mobile else "editor:mouse-drag")
+            if mobile:
+                touch_event("touchStart",[finger(start)])
+                for i in range(1,13):
+                    touch_event("touchMove",[{"x":start["x"]+(end["x"]-start["x"])*i/12,
+                                              "y":start["y"]+(end["y"]-start["y"])*i/12,"id":1}])
+                touch_event("touchEnd",[])
+                touch.detach()
+            else:
+                page.mouse.move(start["x"],start["y"])
+                page.mouse.down()
+                page.mouse.move(end["x"],end["y"],steps=12)
+                page.mouse.up()
             after=page.evaluate("(id) => window.HomesteadApp.editList().find(x => x.id===id)",placed["id"])
             assert abs(after["x"]-placed["x"])>.25 or abs(after["z"]-placed["z"])>.25,(placed,after)
             assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
             page.locator("#inspectBtn").click()
+            checkpoint("editor:inventory-search-and-cancel")
+            page.locator("#objectList").select_option(placed["id"])
+            inventory_before=page.evaluate("""() => ({
+                layout:window.HomesteadApp.editList(),
+                editor:window.HomesteadApp.edit(),
+                model:JSON.stringify(window.HomesteadApp.snapshot())
+            })""")
+            inventory=inventory_before["layout"]
+            selected=next(x for x in inventory if x["id"]==placed["id"])
+            target=next(x for x in inventory if x["id"]!=selected["id"] and
+                        x["id"].lower() not in " ".join(str(selected[k]).lower() for k in ("id","label","type")))
+            def assert_inventory(query, selected_id):
+                expected=page.evaluate("""([query,id]) => {
+                    const list=window.HomesteadApp.editList(), item=list.find(x=>x.id===id);
+                    const matches=list.filter(x=>x.id===id||!query||
+                        [x.label,x.id,x.type].some(v=>String(v).toLowerCase().includes(query)));
+                    const heading=((item.angle*180/Math.PI)%360+360)%360;
+                    return {ids:matches.map(x=>x.id),summary:
+                        `${item.label} · X ${item.x.toFixed(2)} m · Z ${item.z.toFixed(2)} m · ${heading.toFixed(1)}° · ${matches.length}/${list.length} objects`};
+                }""",[query,selected_id])
+                assert page.locator("#objectList option").evaluate_all("opts=>opts.map(o=>o.value)")==expected["ids"]
+                assert page.locator("#objectList").input_value()==selected_id
+                assert page.locator("#objectSelectionInfo").inner_text()==expected["summary"]
+                assert page.evaluate("window.HomesteadApp.edit().selectedId")==selected_id
+            assert_inventory("",selected["id"])
+            page.locator("#objectFilter").fill("zz-no-such-object-qa")
+            assert_inventory("zz-no-such-object-qa",selected["id"])
+            assert page.locator("#objectList option").count()==1
+            query=target["id"].lower()
+            page.locator("#objectFilter").fill(query)
+            assert_inventory(query,selected["id"])
+            page.locator("#objectList").select_option(target["id"])
+            assert_inventory(query,target["id"])
+            page.locator("#objectFilter").fill("")
+            assert_inventory("",target["id"])
+            page.locator("#objectList").select_option(selected["id"])
+            assert_inventory("",selected["id"])
+            assert page.locator("#objectCancelPlace").is_disabled()
+            page.locator("#objectAdd").click()
+            assert page.locator("#inspector").is_hidden()
+            page.locator("#inspectBtn").click()
+            assert page.locator("#objectCancelPlace").is_enabled()
+            page.locator("#objectCancelPlace").click()
+            assert page.locator("#objectCancelPlace").is_disabled()
+            assert not page.evaluate("window.HomesteadApp.edit().pendingPlaceType")
+            assert page.evaluate("window.HomesteadApp.editList()")==inventory
+            assert page.evaluate("window.HomesteadApp.edit().undoCount")==inventory_before["editor"]["undoCount"]
+            assert page.evaluate("window.HomesteadApp.edit().redoCount")==inventory_before["editor"]["redoCount"]
+            assert page.evaluate("JSON.stringify(window.HomesteadApp.snapshot())")==inventory_before["model"]
+            # Center the selected object using the actual inspector button.
+            checkpoint("editor:center-camera-selection")
+            page.locator("#objectList").select_option(placed["id"])
+            assert page.locator("#objectX").is_visible()
+            focus_before=page.evaluate("""() => ({
+                model:JSON.stringify(window.HomesteadApp.snapshot()),
+                editor:window.HomesteadApp.edit(),
+                layout:window.HomesteadApp.editList()
+            })""")
+            page.locator("#objectFocus").click()
+            assert page.locator("#inspector").is_hidden()
+            page.wait_for_function("""id => {
+                const app=window.HomesteadApp,c=app.world().camera;
+                const p=app.editProject(id),r=document.querySelector("#world").getBoundingClientRect();
+                return c.eyeTargetResidualM<.025 && c.lookTargetResidualM<.025 &&
+                    p.visible && p.x>r.left && p.x<r.right && p.y>r.top && p.y<r.bottom;
+            }""",arg=placed["id"],timeout=15000)
+            assert page.evaluate("window.HomesteadApp.edit().selectedId")==placed["id"]
+            assert page.evaluate("window.HomesteadApp.edit().undoCount")==focus_before["editor"]["undoCount"]
+            assert page.evaluate("window.HomesteadApp.edit().redoCount")==focus_before["editor"]["redoCount"]
+            assert page.evaluate("window.HomesteadApp.editList()")==focus_before["layout"]
+            assert page.evaluate("JSON.stringify(window.HomesteadApp.snapshot())")==focus_before["model"]
+            page.locator("#inspectBtn").click()
             page.locator("#objectType").select_option("barrel")
             page.locator("#objectSwap").click()
             assert page.evaluate("window.HomesteadApp.editList().filter(x => x.id.startsWith('prop-')).at(-1).type")=="barrel"
+            checkpoint("editor:independent-coordinate-heading-drafts")
+            draft_before=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            draft_x=page.locator("#objectX")
+            draft_z=page.locator("#objectZ")
+            draft_heading=page.locator("#objectHeading")
+            # Preserve deliberately unsubmitted coordinates across a heading submission.
+            draft_x.fill(str(round(draft_before["x"]+0.25, 2)))
+            draft_z.fill(str(round(draft_before["z"], 2)))
+            xy_draft=(draft_x.input_value(),draft_z.input_value())
+            heading_value=(draft_before["angle"]*180/3.141592653589793+15)%360
+            draft_heading.fill(str(round(heading_value, 1)))
+            page.locator("#objectSetHeading").click()
+            turned=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            assert abs(turned["x"]-draft_before["x"])<1e-8 and abs(turned["z"]-draft_before["z"])<1e-8
+            assert abs(turned["angle"]-draft_before["angle"])>0.1
+            assert (draft_x.input_value(),draft_z.input_value())==xy_draft
+            # Coordinate submission must likewise leave the independent heading draft alone.
+            draft_heading.fill(str(round((heading_value+30)%360,1)))
+            pending_heading=draft_heading.input_value()
+            page.locator("#objectMoveTo").click()
+            moved=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            assert abs(moved["x"]-float(xy_draft[0]))<0.011 and abs(moved["z"]-float(xy_draft[1]))<0.011,(turned,moved)
+            assert abs(moved["angle"]-turned["angle"])<1e-8
+            assert draft_heading.input_value()==pending_heading
+            assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
             page.locator("#objectUndo").click()
+            page.locator("#objectUndo").click()
+            assert page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])==draft_before
+            checkpoint("editor:incremental-edits-preserve-independent-drafts")
+            discard=page.locator("#objectDiscardDraft")
+            read_item=lambda: page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id===id)",placed["id"])
+            page.locator("#objectMoveStep").fill("0.25")
+            draft_heading.fill("123")
+            page.locator("#objectRight").click()
+            nudged=read_item()
+            assert abs(nudged["x"]-draft_before["x"]-0.25)<1e-8
+            assert abs(nudged["z"]-draft_before["z"])<1e-8
+            assert abs(nudged["angle"]-draft_before["angle"])<1e-8
+            assert draft_heading.input_value()=="123"
+            assert discard.is_enabled()
+            draft_x.fill(str(round(nudged["x"]+0.25,2)))
+            draft_z.fill(str(round(nudged["z"],2)))
+            pending_xy=(draft_x.input_value(),draft_z.input_value())
+            page.locator("#objectAngleStep").fill("375.5")
+            page.locator("#objectRotate").click()
+            rotated=read_item()
+            assert abs(rotated["x"]-nudged["x"])<1e-8 and abs(rotated["z"]-nudged["z"])<1e-8
+            assert abs(rotated["angle"]-nudged["angle"])>0.1
+            assert (draft_x.input_value(),draft_z.input_value())==pending_xy
+            assert discard.is_enabled()
+            other=page.evaluate("(id) => window.HomesteadApp.editList().find(x=>x.id!==id).id",placed["id"])
+            page.locator("#objectList").select_option(other)
+            assert discard.is_disabled()
+            page.locator("#objectList").select_option(placed["id"])
+            assert discard.is_disabled()
+            assert read_item()==rotated
+            page.locator("#objectUndo").click()
+            page.locator("#objectUndo").click()
+            assert read_item()==draft_before
+            assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
+            checkpoint("editor:keyboard-history-and-field-isolation")
+            def history_state():
+                return page.evaluate("""() => {
+                    const app=window.HomesteadApp,e=app.edit();
+                    return {layout:app.editList(),undo:e.undoCount,redo:e.redoCount,
+                            selected:e.selectedId,model:JSON.stringify(app.snapshot())};
+                }""")
+            checkpoint("editor:dirty-field-escape-and-enter")
+            page.locator("#objectType").select_option("compost")
+            page.locator("#objectAdd").click()
+            pending=page.evaluate("window.HomesteadApp.edit().pendingPlaceType")
+            assert pending=="compost",pending
+            # Add closes the inspector to expose the terrain. Reopen it without
+            # cancelling placement, as in the inventory cancellation regression.
+            assert page.locator("#inspector").is_hidden()
+            page.locator("#inspectBtn").click()
+            assert page.locator("#inspector").is_visible()
+            assert page.evaluate("window.HomesteadApp.edit().selectedId")==placed["id"]
+            assert page.evaluate("window.HomesteadApp.edit().pendingPlaceType")==pending
+            assert draft_x.is_visible() and draft_x.is_enabled()
+            committed_x=draft_x.input_value()
+            before_escape=history_state()
+            draft_x.fill(str(float(committed_x)+0.25))
+            draft_x.press("Escape")
+            assert draft_x.input_value()==committed_x
+            assert history_state()==before_escape
+            assert page.evaluate("window.HomesteadApp.edit().pendingPlaceType")==pending
+            assert page.locator("#objectCancelPlace").is_enabled()
+            page.locator("#objectCancelPlace").click()
+            assert not page.evaluate("window.HomesteadApp.edit().pendingPlaceType")
+            assert history_state()==before_escape
+            draft_heading.fill("123")
+            draft_x.fill(str(round(draft_before["x"]+0.25,2)))
+            expected_x=float(draft_x.input_value())
+            draft_x.press("Enter")
+            entered=read_item()
+            assert abs(entered["x"]-expected_x)<0.011
+            assert abs(entered["z"]-draft_before["z"])<0.011
+            assert abs(entered["angle"]-draft_before["angle"])<1e-8
+            assert draft_heading.input_value()=="123"
+            assert history_state()["undo"]==before_escape["undo"]+1
+            page.locator("#objectUndo").click()
+            assert read_item()==draft_before
+            page.locator("#objectDiscardDraft").evaluate("el => { if (!el.disabled) el.click(); }")
+            assert page.evaluate("window.HomesteadApp.snapshot().clock.hours")==initial_model
+            swapped=history_state()
+            # A real focused coordinate field must retain native editing shortcuts.
+            field=page.locator("#objectX")
+            field.focus()
+            for shortcut in ("Control+z","Meta+z","Control+Shift+z","Meta+Shift+z","Control+y"):
+                page.keyboard.press(shortcut)
+                assert history_state()==swapped,shortcut
+            # Outside the editor, history shortcuts must not mutate the model.
+            page.evaluate("document.activeElement.blur()")
+            assert page.evaluate("document.activeElement === document.body")
+            for shortcut in ("Control+z","Meta+z","Control+Shift+z","Meta+Shift+z","Control+y"):
+                page.keyboard.press(shortcut)
+                assert history_state()==swapped,shortcut
+            checkpoint("editor:orbit-preference-keeps-tools-available")
+            page.locator("#editMode").uncheck()
+            for control in ("objectAddNow","objectAdd","objectSwap","objectRemove","objectUndo",
+                            "objectMoveTo","objectSetHeading","objectLeft",
+                            "objectRight","objectUp","objectDown","objectRotate","objectRotateBack"):
+                assert page.locator("#"+control).is_enabled(),control
+            page.locator("#objectUndo").click()
+            assert history_state()["undo"]==swapped["undo"]-1
+            page.locator("#objectRedo").click()
+            assert history_state()==swapped
+            page.locator("#editMode").check()
+            # Explicitly scope the shortcut to the focusable world canvas.
+            page.locator("#world").focus()
+            assert page.evaluate("document.activeElement.id")== "world"
+            page.keyboard.press("Control+z")
+            undone=history_state()
+            assert undone["undo"]==swapped["undo"]-1
+            assert undone["redo"]==swapped["redo"]+1
+            assert undone["model"]==swapped["model"]
+            assert next(x for x in undone["layout"] if x["id"]==placed["id"])["type"]=="compost"
+            for redo,undo in (("Control+Shift+z","Meta+z"),("Meta+Shift+z","Control+z"),("Control+y","Control+z")):
+                page.keyboard.press(redo)
+                assert history_state()==swapped,redo
+                page.keyboard.press(undo)
+                assert history_state()==undone,undo
             assert page.evaluate("window.HomesteadApp.editList().filter(x => x.id.startsWith('prop-')).at(-1).type")=="compost"
             page.locator("#objectUndo").click()
             restored=page.evaluate("(id) => window.HomesteadApp.editList().find(x => x.id===id)",placed["id"])
@@ -1153,8 +1398,8 @@ try:
             assert metrics["nativeSteps"]>=0 and metrics["enclosureCount"]>=3
             print(f"3D visual performance mobile={mobile}: {metrics}",flush=True)
             page.close()
-        # NARROW UTILITY DISCOVERY REGRESSION: six top-level actions remain
-        # independently tappable at a 320 px viewport without clipped text.
+        # NARROW NAVIGATION REGRESSION: the four areas and three shortcuts
+        # have separate, reachable touch targets even at a 320 px viewport.
         if viewport_mode == 'desktop':
             checkpoint('desktop:completed')
             print('PASS: desktop browser verification; mobile and 320px coverage run in separate matrix job',flush=True)
@@ -1164,14 +1409,25 @@ try:
             narrow=browser.new_page(viewport={"width":320,"height":720},device_scale_factor=1)
             narrow.goto("http://127.0.0.1:%d/"%server.server_port,wait_until="load")
             narrow.wait_for_function("window.HomesteadApp && window.HomesteadApp.snapshot().farm.counts.n>0",timeout=40000)
-            buttons=narrow.locator("header nav button")
-            assert buttons.count()==6
-            for i in range(buttons.count()):
-                rect=buttons.nth(i).bounding_box()
+            header=narrow.locator("header nav")
+            expected=(
+                '[data-view="overview"]','[data-view="energy"]',
+                '[data-view="water"]','[data-view="farm"]',
+                '#arrangeBtn','#utilitiesBtn','#inspectBtn',
+            )
+            assert header.locator("button").count()==len(expected)
+            for selector in expected:
+                button=header.locator(selector)
+                assert button.count()==1 and button.is_visible() and button.is_enabled(), selector
+                rect=button.bounding_box()
                 assert rect and rect["x"]>=-1 and rect["x"]+rect["width"]<=321, (
-                    "Narrow utility navigation is clipped",i,rect)
-                assert rect["height"]>=40,("Narrow navigation tap targets too short",i,rect)
-            narrow.locator("#utilitiesBtn").click()
+                    "Narrow navigation is clipped",selector,rect)
+                assert rect["height"]>=40,("Narrow navigation tap target too short",selector,rect)
+            header.locator("#arrangeBtn").click()
+            assert narrow.locator("#objectEditor").is_visible()
+            assert narrow.evaluate("document.activeElement.id")=="objectEditor"
+            narrow.locator("#closeInspector").click()
+            header.locator("#utilitiesBtn").click()
             assert narrow.locator("#inspector").is_visible()
             assert narrow.locator("#nativeUtilityList button").first.get_attribute("data-utility-id").startswith(
                 "water.preset.")

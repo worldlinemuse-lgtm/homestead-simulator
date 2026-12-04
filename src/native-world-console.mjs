@@ -1,4 +1,5 @@
-import {editOriginalSolarSetting,SOLAR_FIELDS} from "./native-equipment-edits.mjs";
+import {editOriginalSolarSetting,SOLAR_FIELDS,originalBatteryCapacityWh} from "./native-equipment-edits.mjs";
+import {hydraulicControls,editHydraulicPart} from "./native-hydraulic-controls.mjs";
 import {bindNativeWorldViews} from "./native-world-view-binding.mjs";
 
 /**
@@ -6,7 +7,7 @@ import {bindNativeWorldViews} from "./native-world-view-binding.mjs";
  * snapshots; does not compute or substitute any simulation results.
  * The scene and Utilities always observe the same controller revision.
  */
-export function mountNativeWorldConsole({controller,scene,root,onError=()=>{}}) {
+export function mountNativeWorldConsole({controller,scene,root,solarSim,onError=()=>{}}) {
   if (!root || typeof root.append !== "function")
     throw new TypeError("Native Utilities root element required");
   if (!scene || typeof scene.renderNativeWorld !== "function")
@@ -31,13 +32,48 @@ export function mountNativeWorldConsole({controller,scene,root,onError=()=>{}}) 
   const metering=doc.createElement("output");
   metering.setAttribute("aria-live","polite");
   const table=doc.createElement("dl");
+  const farmMeter=doc.createElement("section");
+  farmMeter.dataset.nativeFarmMeter="true";
+  farmMeter.hidden=true;
+  const renderFarmMeter=ledger=>{
+    farmMeter.replaceChildren();
+    farmMeter.hidden=true;
+    if(!Array.isArray(ledger)||!ledger.length)return;
+    const fixtures=new Map();
+    for(const minute of ledger){
+      const devices=minute.native?.farm?.equipment;
+      if(!Array.isArray(devices))return; // no invented attribution for unmetered batches
+      const seen=new Set();
+      for(const item of devices){
+        if(item.id==null||!String(item.id).trim()||seen.has(String(item.id))||
+          !Number.isFinite(item.requestedWh)||!Number.isFinite(item.servedWh)||
+          item.requestedWh<0||item.servedWh<0||item.servedWh>item.requestedWh+1e-7)return;
+        const id=String(item.id);seen.add(id);
+        const total=fixtures.get(id)||{id,type:item.type,requestedWh:0,servedWh:0};
+        if(total.type!==item.type)return;
+        total.requestedWh+=item.requestedWh;total.servedWh+=item.servedWh;
+        fixtures.set(id,total);
+      }
+    }
+    if(!fixtures.size)return;
+    const title=doc.createElement("h4");
+    title.textContent="Farm equipment electricity · last "+(ledger.length/60)+" h";
+    const list=doc.createElement("dl");
+    for(const item of fixtures.values()){
+      const name=doc.createElement("dt"),value=doc.createElement("dd");
+      name.textContent=item.type+" #"+item.id;
+      value.textContent=item.servedWh.toFixed(2)+" / "+item.requestedWh.toFixed(2)+" Wh delivered · "+Math.max(0,item.requestedWh-item.servedWh).toFixed(2)+" Wh unmet";
+      list.append(name,value);
+    }
+    farmMeter.append(title,list);farmMeter.hidden=false;
+  };
   const settings=doc.createElement("form");
   settings.className="nativeWorldSettings";
   const controls=[
     ["waterCapacityL","Treated-water tank capacity (L)"],
     ["backgroundLoadW","Background electrical load (W)"],
     ["pumpLoadW","Pump nameplate load (W)"],
-    ...[["tilt","Solar array tilt (°)"],["az","Solar array azimuth (°)"],["reserve","Battery reserve (%)"]].filter(([key])=>Object.hasOwn(controller.snapshot().solar?.cfg||{},key))
+    ...[["tilt","Solar array tilt (°)"],["az","Solar array azimuth (°)"],["reserve","Battery reserve (%)"],["ser","PV panels per string"],["par","PV parallel strings"],["nMppt","MPPT controller count"],["shade","PV shading (%)"],["bpar","Battery parallel strings"]].filter(([key])=>Object.hasOwn(controller.snapshot().solar?.cfg||{},key))
   ];
   const inputs=new Map();
   for(const [key,title] of controls){
@@ -46,13 +82,52 @@ export function mountNativeWorldConsole({controller,scene,root,onError=()=>{}}) 
     const input=doc.createElement("input");
     input.type="number";input.min="0";input.step="any";input.required=true;
     if(Object.hasOwn(SOLAR_FIELDS,key)){input.min=String(SOLAR_FIELDS[key][0]);input.max=String(SOLAR_FIELDS[key][1]);input.step="1";}
+    if(key==="bpar"&&solarSim?.BATT)input.max=String(solarSim.BATT.maxPar);
     input.name=key;label.append(input);settings.append(label);
     inputs.set(key,input);
   }
   const save=doc.createElement("button");
   save.type="submit";save.textContent="Apply native equipment settings";
   settings.append(save);
-  container.append(heading,status,advance,day,settings,exportButton,metering,table);
+  const hydraulic=doc.createElement("fieldset");
+  hydraulic.dataset.nativeHydraulicGroup="true";hydraulic.tabIndex=-1;
+  const legend=doc.createElement("legend");
+  legend.textContent="Live hydraulic components";
+  hydraulic.append(legend);
+  const hydraulicRows=new Map();
+  let hydraulicSignature="";
+  const renderHydraulic=snapshot=>{
+    const fields=hydraulicControls(snapshot);
+    const signature=JSON.stringify(fields.map(({id,key,type})=>[id,key,type]));
+    if(signature!==hydraulicSignature){
+      hydraulicSignature=signature;
+      hydraulic.replaceChildren(legend);hydraulicRows.clear();
+      for(const field of fields){
+        const row=doc.createElement("div"),label=doc.createElement("label");
+        label.textContent=field.type+" #"+field.id+" · "+field.label+" ";
+        const input=doc.createElement("input");
+        input.type="number";input.min=String(field.min);input.max=String(field.max);input.step="any";input.required=true;
+        input.dataset.nativeHydraulicId=field.id;input.dataset.nativeHydraulicField=field.key;
+        const apply=doc.createElement("button");apply.type="button";apply.textContent="Apply";
+        apply.addEventListener("click",()=>{
+          if(disposed)return;
+          try{
+            if(!input.value.trim()||!input.checkValidity())throw new RangeError("Invalid hydraulic input");
+            binding.editAsset(field.id,draft=>editHydraulicPart(draft,field.id,field.key,Number(input.value)));
+            status.textContent="Native hydraulic component updated";
+          }catch(error){status.textContent="Hydraulic setting rejected: "+error.message;onError(error);}
+        });
+        label.append(input);row.append(label,apply);hydraulic.append(row);
+        hydraulicRows.set(JSON.stringify([field.id,field.key]),input);
+      }
+    }
+    for(const field of fields){
+      const input=hydraulicRows.get(JSON.stringify([field.id,field.key]));
+      if(input)input.value=String(field.value);
+    }
+    hydraulic.hidden=fields.length===0;
+  };
+  container.append(heading,status,advance,day,settings,hydraulic,exportButton,metering,table,farmMeter);
   root.append(container);
   let disposed=false;
   let latestMinute=null;
@@ -74,7 +149,10 @@ export function mountNativeWorldConsole({controller,scene,root,onError=()=>{}}) 
   const utilities={
     renderNativeWorld(snapshot,revision){
       latestMinute=snapshot.clockMinute;
-      if(typeof controller.lastBatch==="function" && controller.lastBatch()===null){lastLedger=null;exportButton.disabled=true;metering.textContent="";}
+      renderHydraulic(snapshot);
+      const batch=typeof controller.lastBatch==="function"?controller.lastBatch():null;
+      renderFarmMeter(batch?.ledger);
+      if(batch===null){lastLedger=null;exportButton.disabled=true;metering.textContent="";}
       // A committed external edit must refresh the form even if it has focus;
       // otherwise applying another field could restore obsolete native settings.
       {
@@ -92,6 +170,11 @@ export function mountNativeWorldConsole({controller,scene,root,onError=()=>{}}) 
         ["Original Water state",snapshot.water==null?"Unavailable":"Connected"],
         ["Original Farm state",snapshot.farm==null?"Unavailable":"Connected"]
       ];
+      if(solarSim?.capWh&&snapshot.solar?.cfg){
+        fields.push(["Original battery capacity (Wh)",originalBatteryCapacityWh(solarSim,snapshot.solar)],["PV panel count",snapshot.solar.cfg.ser*snapshot.solar.cfg.par]);
+        const edit=snapshot.batteryInventoryEdits?.at(-1);
+        if(edit)fields.push(["Last external battery inventory change (Wh)",edit.externalStoredWhDelta]);
+      }
       table.replaceChildren();
       for(const [name,value] of fields){
         const dt=doc.createElement("dt"),dd=doc.createElement("dd");
@@ -140,7 +223,7 @@ export function mountNativeWorldConsole({controller,scene,root,onError=()=>{}}) 
         draft.waterCapacityL=values.waterCapacityL;
         draft.operatingSettings={...draft.operatingSettings,
           backgroundLoadW:values.backgroundLoadW,pumpLoadW:values.pumpLoadW};
-        for(const key of Object.keys(SOLAR_FIELDS))if(Object.hasOwn(values,key))editOriginalSolarSetting(draft,key,values[key]);
+        for(const key of Object.keys(SOLAR_FIELDS))if(Object.hasOwn(values,key))editOriginalSolarSetting(draft,key,values[key],solarSim);
         return draft;
       });
       lastLedger=null;exportButton.disabled=true;metering.textContent="";

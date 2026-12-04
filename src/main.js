@@ -40,26 +40,73 @@ function selectArea(kind,moveCamera=true){selected=kind in descriptions?kind:"ov
 function refreshObjectEditor(){
  if(!scene?.editor)return;
  const list=scene.editor.list(),current=scene.editor.selected();
- const sel=$("objectList"),old=sel.value;
- sel.replaceChildren();
- for(const item of list){const opt=document.createElement("option");
-  opt.value=item.id;opt.textContent=item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type);
-  sel.append(opt)}
- sel.value=current.id;
+ const sel=$("objectList");
+ const query=$("objectFilter").value.trim().toLowerCase();
+ const matches=list.filter(item=>item.id===current.id||!query||[item.label,item.id,item.type].some(value=>String(value).toLowerCase().includes(query)));
+ const info=$("objectSelectionInfo");
+ const heading=((current.angle*180/Math.PI)%360+360)%360;
+ const summary=`${current.label} · X ${current.x.toFixed(2)} m · Z ${current.z.toFixed(2)} m · ${heading.toFixed(1)}° · ${matches.length}/${list.length} objects`;
+ if(info.textContent!==summary)info.textContent=summary;
+ $("objectCancelPlace").disabled=!scene.editor.status().pendingPlaceType;
+ const pending=scene.editor.status().pendingPlaceType;
+ $("objectPlacementHint").hidden=!pending;
+ if(pending)$("objectPlacementHint").textContent="Placing "+pending+" · tap terrain or cancel";
+ const options=matches.map(item=>[item.id,item.label+(item.site?" · layout position":item.locked?" · native garden":" · "+item.type)]);
+ // Do not rebuild a live dropdown every simulation tick: this interrupts touch selection.
+ if(sel.options.length!==options.length||options.some(([id,label],i)=>sel.options[i].value!==id||sel.options[i].textContent!==label)){
+  sel.replaceChildren();
+  for(const [id,label] of options){const opt=document.createElement("option");opt.value=id;opt.textContent=label;sel.append(opt);}
+ }
+ if(sel.value!==current.id)sel.value=current.id;
+ const state=scene.editor.status();
+ // The drag preference changes camera behavior, never access to editing tools.
  $("objectRemove").disabled=current.locked;
  $("objectSwap").disabled=current.locked;
+ $("objectDuplicate").disabled=current.locked;
+ $("objectUndo").disabled=!state.undoCount;
+ $("objectRedo").disabled=!state.redoCount;
+ // Preserve an unfinished coordinate edit when focus moves to another field or Apply.
+ for(const [id,value] of [["objectX",current.x],["objectZ",current.z],["objectHeading",((current.angle*180/Math.PI)%360+360)%360]]){
+  const input=$(id),next=String(Math.round(value*100)/100);
+  if(input.dataset.editorSelection!==current.id){
+   input.dataset.editorSelection=current.id;delete input.dataset.editorDirty;input.value=next;
+  }else if(!input.dataset.editorDirty&&document.activeElement!==input)input.value=next;
+ }
+ $("objectDiscardDraft").disabled=!["objectX","objectZ","objectHeading"].some(id=>$(id).dataset.editorDirty);
 }
+for(const id of ["objectX","objectZ","objectHeading"]){
+ const input=$(id);
+ input.addEventListener("input",()=>{input.dataset.editorDirty="1";$("objectDiscardDraft").disabled=false;});
+ input.addEventListener("keydown",e=>{
+  if(e.key==="Escape"){e.preventDefault();e.stopPropagation();delete input.dataset.editorDirty;delete input.dataset.editorSelection;input.blur();refreshObjectEditor();}
+  if(e.key==="Enter"){e.preventDefault();e.stopPropagation();$(id==="objectHeading"?"objectSetHeading":"objectMoveTo").click();}
+  if(e.key==="ArrowUp"||e.key==="ArrowDown")e.stopPropagation();
+ });
+}
+$("objectDiscardDraft").addEventListener("click",()=>{
+ for(const id of ["objectX","objectZ","objectHeading"]){const field=$(id);delete field.dataset.editorDirty;delete field.dataset.editorSelection;}
+ refreshObjectEditor();editMessage("Coordinate edits discarded; layout unchanged");
+});
 function editMessage(message,error=false){
  $("editStatus").textContent=message;$("editStatus").style.color=error?"#ffb8a5":"#bfe8ce";
 }
-function runEdit(operation){
+function runEdit(operation,appliedFields=null){
  try{
-  const result=operation();refreshObjectEditor();
+  const previousId=scene.editor.selected().id;
+  const result=operation();
+  // Applying coordinates must not discard a separate unfinished heading (or vice versa).
+  const fields=previousId!==scene.editor.selected().id||appliedFields===null
+    ?["objectX","objectZ","objectHeading"]:appliedFields;
+  for(const id of fields){
+   const input=$(id);delete input.dataset.editorDirty;delete input.dataset.editorSelection;
+  }
+  refreshObjectEditor();
   if(nativeMode){
     const item=scene?.editor?.selected();
     if(item?.id)nativeMode.selectSceneAsset(item.id);
   }
-  editMessage(result?.label?"Selected "+result.label:"Visual layout updated");
+  const item=scene.editor.selected();
+  editMessage(result===false?"No further history":`${item.label} · X ${item.x.toFixed(2)} m · Z ${item.z.toFixed(2)} m`);
   redraw(activeSnapshot());
  }catch(e){editMessage(e.message,true)}
 }
@@ -400,7 +447,7 @@ document.querySelectorAll("nav [data-view]").forEach(b=>b.addEventListener("clic
 // are labeled, never exposed as fake clickable actions.
 function setInspectorOpen(open){
  $("inspector").classList.toggle("open",open);
- for(const id of ["inspectBtn","utilitiesBtn"])
+ for(const id of ["inspectBtn","utilitiesBtn","arrangeBtn"])
   $(id).setAttribute("aria-expanded",String(open));
 }
 function jumpToUtility(sectionId){
@@ -474,6 +521,7 @@ $("utilitiesBtn").addEventListener("click",()=>{
 });
 $("utilityLiveShortcut").addEventListener("click",()=>jumpToUtility("scenarioControls"));
 $("utilityLayoutShortcut").addEventListener("click",()=>jumpToUtility("objectEditor"));
+$("arrangeBtn").addEventListener("click",()=>jumpToUtility("objectEditor"));
 $("inspectBtn").addEventListener("click",()=>setInspectorOpen(!$("inspector").classList.contains("open")));
 $("hudToggle").addEventListener("click",()=>{const collapsed=$("summary").classList.toggle("collapsed");$("hudToggle").setAttribute("aria-expanded",String(!collapsed));$("hudToggle").setAttribute("aria-label",collapsed?"Expand resource summary":"Collapse resource summary");});
 // Keep the living landscape visible on narrow phones; all readings remain one tap away.
@@ -486,24 +534,69 @@ $("closeInspector").addEventListener("click",()=>setInspectorOpen(false));
 $("editMode").checked=true;
 $("editMode").addEventListener("change",()=>{
  scene?.editor?.setEditMode($("editMode").checked);
- editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Layout dragging is disabled");
+ refreshObjectEditor();
+ editMessage($("editMode").checked?"Click or touch an object, then drag it to move":"Drag the landscape to orbit; all layout tools remain available");
 });
+$("objectFilter").addEventListener("input",refreshObjectEditor);
+$("objectFilter").addEventListener("keydown",e=>{
+ if(e.key==="Escape"&&e.currentTarget.value){e.preventDefault();e.currentTarget.value="";refreshObjectEditor();}
+ if(e.key==="Enter"){const query=e.currentTarget.value.trim().toLowerCase();const matches=scene.editor.list().filter(item=>!query||[item.label,item.id,item.type].some(value=>String(value).toLowerCase().includes(query)));if(matches.length===1){e.preventDefault();runEdit(()=>scene.editor.select(matches[0].id));}}
+});
+ // Keyboard history shortcuts are scoped to the layout editor or canvas;
+ // never intercept native text editing, browser shortcuts or unrelated tools.
+ document.addEventListener("keydown",e=>{
+  if(e.defaultPrevented||e.repeat||e.altKey||!(e.ctrlKey||e.metaKey)||!scene?.editor)return;
+  const target=e.target;
+  if(target?.closest?.("input,textarea,select,[contenteditable]:not([contenteditable=false])"))return;
+  if(!target?.closest?.("#objectEditor,#world"))return;
+  const key=e.key.toLowerCase();
+  if(key!=="z"&&key!=="y")return;
+  const redo=key==="y"||e.shiftKey;
+  const state=scene.editor.status();
+  if(redo?!state.redoCount:!state.undoCount)return;
+  e.preventDefault();runEdit(()=>redo?scene.editor.redo():scene.editor.undo());
+ });
+
 $("objectList").addEventListener("change",()=>runEdit(()=>scene.editor.select($("objectList").value)));
+$("objectFocus").addEventListener("click",()=>{
+ try{const item=scene.editor.focus();setInspectorOpen(false);editMessage("Centered on "+item.label);}
+ catch(e){editMessage(e.message,true);}
+});
+$("objectAddNow").addEventListener("click",()=>runEdit(()=>scene.editor.add($("objectType").value)));
 $("objectAdd").addEventListener("click",()=>{
  try{
-  const part=scene.editor.beginPlace($("objectType").value);
+  const part=scene.editor.beginPlace($("objectType").value);refreshObjectEditor();
   editMessage("Tap or click the ground to place "+part+"; Escape cancels");
   setInspectorOpen(false);
  }catch(e){editMessage(e.message,true)}
 });
+$("objectCancelPlace").addEventListener("click",()=>{scene?.editor?.cancelPlace();refreshObjectEditor();editMessage("Placement cancelled");});
 $("objectSwap").addEventListener("click",()=>runEdit(()=>scene.editor.swap($("objectType").value)));
+$("objectDuplicate").addEventListener("click",()=>runEdit(()=>scene.editor.duplicate()));
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
+$("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
+
+$("objectSetHeading").addEventListener("click",()=>runEdit(()=>{
+ const field=$("objectHeading"),heading=Number(field.value);
+ if(!field.value.trim()||!Number.isFinite(heading))throw new RangeError("Enter a finite heading");
+ const current=scene.editor.selected().angle;
+ const delta=Math.atan2(Math.sin((heading%360)*Math.PI/180-current),Math.cos((heading%360)*Math.PI/180-current));
+ return scene.editor.rotate(delta);
+},["objectHeading"]));
+$("objectMoveTo").addEventListener("click",()=>runEdit(()=>{const x=$("objectX"),z=$("objectZ");if(!x.value.trim()||!z.value.trim())throw new RangeError("Enter both coordinates");return scene.editor.moveTo(Number(x.value),Number(z.value));},["objectX","objectZ"]));
 for(const [id,dx,dz] of [["objectLeft",-1,0],["objectRight",1,0],
  ["objectUp",0,-1],["objectDown",0,1]]){
- $(id).addEventListener("click",()=>runEdit(()=>scene.editor.move(dx,dz)));
+ $(id).addEventListener("click",()=>runEdit(()=>{const step=Number($("objectMoveStep").value);if(!Number.isFinite(step)||step<=0)throw new RangeError("Enter a positive move distance");return scene.editor.move(dx*step,dz*step);},["objectX","objectZ"]));
 }
-$("objectRotate").addEventListener("click",()=>runEdit(()=>scene.editor.rotate(Math.PI/2)));
+for(const [id,direction] of [["objectRotate",1],["objectRotateBack",-1]]){
+ $(id).addEventListener("click",()=>runEdit(()=>{
+   const field=$("objectAngleStep"),degrees=Number(field.value);
+   if(!field.value.trim()||!Number.isFinite(degrees)||degrees<=0)
+     throw new RangeError("Enter a positive rotation increment");
+   return scene.editor.rotate(direction*(degrees%360)*Math.PI/180);
+ },["objectHeading"]));
+}
 for(const [id,out,key,fn] of [["cloud","cloudOut","cloudTransmittance",x=>fmt(x*100,0)+"%"],["houseLoad","houseLoadOut","backgroundLoadW",x=>fmt(x,0)+" W"],["pumpLoad","pumpLoadOut","pumpElectricalW",x=>fmt(x,0)+" W"],["pumpPressure","pumpPressureOut","pumpPressurePsi",x=>fmt(x,0)+" psi"]]){
  $(id).addEventListener("input",()=>{
    const raw=Number($(id).value),v=id==="cloud"?raw/100:raw;
@@ -995,7 +1088,14 @@ try{scene=makeScene($("world"),(kind,label,options={})=>{
    if(typeof nativeMode!=="undefined"&&nativeMode){
      jumpToUtility("nativeCoupledControls");
      if(selectedWaterRole==="storage")nativeRoot.querySelector("[name=waterCapacityL]")?.focus({preventScroll:true});
-     else $("pumpPressure").focus({preventScroll:true});
+     else {
+       const field=selectedWaterRole==="ro"?"drain":"psi";
+       const candidates=[...nativeRoot.querySelectorAll("[data-native-hydraulic-field]")].filter(input=>input.dataset.nativeHydraulicField===field);
+       const exact=options.nativeHydraulicId===undefined?null:candidates.find(input=>input.dataset.nativeHydraulicId===options.nativeHydraulicId);
+       if(exact)exact.focus({preventScroll:true});
+       else if(options.nativeHydraulicId===undefined&&candidates.length===1)candidates[0].focus({preventScroll:true});
+       else nativeRoot.querySelector("[data-native-hydraulic-group]")?.focus({preventScroll:true});
+     }
      return;
    }
    // A source reference study, not an edit to the coupled equipment inventory.

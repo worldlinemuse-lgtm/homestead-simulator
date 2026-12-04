@@ -13,7 +13,7 @@
  */
 import {exchangeNativeHour} from "./native-minute-exchange.mjs";
 import {createOriginalSolarMinuteStep,captureOriginalSolarState} from "./native-solar-minute.mjs";
-import {createOriginalWaterMinuteStep} from "./native-water-minute.mjs";
+import {createOriginalWaterMinuteStep,isNativePump} from "./native-water-minute.mjs";
 import {createOriginalFarmMinuteStep,initialOriginalFarmMinuteState,
   originalFarmDemandPerMinute} from "./native-farm-minute.mjs";
 
@@ -57,18 +57,24 @@ export function createOriginalCoupledHour({
     if (!state || !state.farm || !state.water) throw new TypeError("Native Farm/Water world state required");
     // Source Water component pressure is authoritative. A 3D pump edit changes
     // this native part, not a separate illustrative PSI number.
-    const nativePump=state.water.parts?.find(p=>pumpId?String(p.id)===pumpId:p.type==="pump_sky");
-    const livePsi=nativePump?.params?.psi ?? pumpPressurePsi;
-    validate("Native Water pump pressure PSI",livePsi);
-    const waterStep=createOriginalWaterMinuteStep(waterCore,{pumpPressurePsi:livePsi,pumpId});
+    const parts=state.water.parts.filter(p=>isNativePump(p) && (!pumpId || String(p.id)===pumpId));
+    if(pumpId && !parts.length) throw new Error("Configured Water pump missing");
+    const pumps=parts.map(p=>({id:String(p.id),psi:validate("Native Water pump pressure PSI",p.params?.psi ?? pumpPressurePsi)}));
     const settings=state.operatingSettings ?? {};
     const baseLoad=validate("Background equipment W",settings.backgroundLoadW ?? backgroundLoadW);
     const pumpLoad=validate("Water pump nameplate W",settings.pumpLoadW ?? pumpLoadW);
+    const overrides=settings.pumpLoadWById ?? {};
+    if(typeof overrides!=="object" || Array.isArray(overrides)) throw new TypeError("Invalid pump nameplate map");
+    for(const p of pumps){
+      const watts=validate("Water pump nameplate W: "+p.id,Object.hasOwn(overrides,p.id)?overrides[p.id]:pumpLoad);
+      p.requestedWh=p.psi>0?watts/60:0;
+    }
+    const waterStep=createOriginalWaterMinuteStep(waterCore,{pumps});
     // The original source's equipment identity, watts and duty calculations
     // determine Farm demand. No second set of Farm watts is maintained here.
     const farm=originalFarmDemandPerMinute(farmCore,state.farm.checkpoint);
     const baseWh=validate("baseWh",baseLoad/60);
-    const waterWh=validate("waterWh",livePsi > 0 ? pumpLoad/60 : 0);
+    const waterWh=validate("waterWh",pumps.reduce((sum,p)=>sum+p.requestedWh,0));
     const farmWh=validate("farmWh",farm.electricityRequestedWh);
     const loads=Array.from({length:60},()=>({baseWh,waterWh,farmWh}));
     const result=exchangeNativeHour({
@@ -80,6 +86,7 @@ export function createOriginalCoupledHour({
         farm:"original_farm_equipment_snapshot",
         background:"scenario_background_load",
         waterPump:"scenario_pump_nameplate_power",
+        waterPumps:pumps.map(x=>({...x})),
         farmEquipment:farm.equipment.map(x=>({...x}))
       }
     };

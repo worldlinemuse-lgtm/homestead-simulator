@@ -4,7 +4,7 @@ import {mountNativeWorldConsole} from "../src/native-world-console.mjs";
 import {createOriginalNativeController} from "../src/native-coupled-runtime.mjs";
 
 class Element {
-  constructor(doc,tag){this.ownerDocument=doc;this.tagName=tag;this.children=[];this.handlers=new Map();this.textContent="";this.disabled=false;}
+  constructor(doc,tag){this.ownerDocument=doc;this.tagName=tag;this.children=[];this.handlers=new Map();this.textContent="";this.disabled=false;this.dataset={};this.value="";}
   append(...children){this.children.push(...children);}
   replaceChildren(...children){this.children=[...children];}
   contains(node){return node===this||this.children.some(child=>child.contains(node));}
@@ -12,6 +12,7 @@ class Element {
   setAttribute(key,value){this[key]=value;}
   addEventListener(name,fn){this.handlers.set(name,fn);}
   removeEventListener(name){this.handlers.delete(name);}
+  checkValidity(){return this.value.trim()!=="" && Number.isFinite(Number(this.value)) && Number(this.value)>=Number(this.min) && Number(this.value)<=Number(this.max);}
   click(){this.handlers.get("click")?.();}
 }
 const document={createElement(tag){return new Element(document,tag);}};
@@ -76,9 +77,9 @@ test("24-hour native advance uses the same controller and displays actual ledger
   assert.equal(controller.snapshot().clockMinute,1440);
   assert.equal(ui.clockMinute,1440);
   assert.deepEqual(sceneRevisions.at(-1),[1440,1]);
-  assert.match(section.children[6].textContent,/Last 24 h/);
-  assert.match(section.children[6].textContent,/electricity 0.00 Wh/);
-  assert.match(section.children[6].textContent,/water 0.00 L produced/);
+  assert.match(section.children[7].textContent,/Last 24 h/);
+  assert.match(section.children[7].textContent,/electricity 0.00 Wh/);
+  assert.match(section.children[7].textContent,/water 0.00 L produced/);
   assert.equal(dayButton.disabled,false);
   ui.dispose();
   assert.equal(dayButton.handlers.size,0);
@@ -97,7 +98,7 @@ test("failed 24-hour advance does not publish metering or partial state",()=>{
   assert.deepEqual(errors,["native water solver failed"]);
   assert.equal(controller.snapshot().clockMinute,0);
   assert.equal(controller.revision,0);
-  assert.equal(section.children[6].textContent,"");
+  assert.equal(section.children[7].textContent,"");
   ui.dispose();
 });
 
@@ -117,7 +118,7 @@ test("native console reports measured nonzero resource totals without inventing 
   const root=new Element(document,"main");
   const ui=mountNativeWorldConsole({controller,root,scene:{renderNativeWorld(){}}});
   root.children[0].children[3].click();
-  const display=root.children[0].children[6].textContent;
+  const display=root.children[0].children[7].textContent;
   assert.match(display,/Last 24 h/);
   assert.match(display,/1440.00 Wh delivered \/ 2880.00 Wh requested/);
   assert.match(display,/72.00 L produced, 48.00 L consumed/);
@@ -149,7 +150,7 @@ test("native CSV export is enabled only after a complete metered batch",()=>{
   const controller=createOriginalNativeController({initialState:state,advanceHour});
   const root=new Element(document,"main");
   const ui=mountNativeWorldConsole({controller,root,scene:{renderNativeWorld(){}}});
-  const section=root.children[0],exportButton=section.children[5];
+  const section=root.children[0],exportButton=section.children[6];
   assert.equal(exportButton.disabled,true);
   section.children[2].click();
   assert.equal(exportButton.disabled,false);
@@ -167,7 +168,57 @@ test("failed native batch cannot enable CSV export",()=>{
   const ui=mountNativeWorldConsole({controller,root,scene:{renderNativeWorld(){}},onError(){}});
   const section=root.children[0];
   section.children[2].click();
-  assert.equal(section.children[5].disabled,true);
+  assert.equal(section.children[6].disabled,true);
   assert.equal(controller.snapshot().clockMinute,0);
+  ui.dispose();
+});
+
+test("native hydraulic controls apply edits to exact source part identities",()=>{
+  const initialState={...state,water:{parts:[
+    {id:"p1",type:"pump_sky",params:{psi:20}},
+    {id:"p2",type:"pump_sky",params:{psi:35}},
+    {id:"r1",type:"ro",params:{drain:2}}
+  ]}};
+  const controller=createOriginalNativeController({initialState,advanceHour});
+  const root=new Element(document,"main"),errors=[];
+  const ui=mountNativeWorldConsole({controller,root,scene:{renderNativeWorld(){}},onError:e=>errors.push(e.message)});
+  const group=root.children[0].children.find(e=>e.dataset.nativeHydraulicGroup==="true");
+  assert.equal(group.children.length,4);
+  const row=group.children.find(e=>e.children[0]?.children[0]?.dataset.nativeHydraulicId==="p2");
+  const input=row.children[0].children[0],apply=row.children[1];
+  assert.equal(input.dataset.nativeHydraulicField,"psi");
+  input.value="45";apply.click();
+  assert.deepEqual(controller.snapshot().water.parts.map(p=>p.params),[{psi:20},{psi:45},{drain:2}]);
+  assert.equal(controller.revision,1);
+  input.value="101";apply.click();
+  assert.equal(controller.revision,1);
+  assert.equal(errors.length,1);
+  ui.dispose();
+});
+
+test("Farm equipment readout uses measured per-fixture electricity and clears after edits",()=>{
+  const metered=args=>{
+    const r=advanceHour(args);
+    r.ledger=r.ledger.map(row=>({...row,requestedWh:3,deliveredWh:1.5,farmServedWh:1.5,
+      native:{farm:{equipment:[
+        {id:"h",type:"heater",requestedWh:1,servedWh:1},
+        {id:"f",type:"fan",requestedWh:2,servedWh:.5}
+      ]}}}));
+    r.totals.energyRequestedWh=180;r.totals.energyDeliveredWh=90;
+    return r;
+  };
+  const controller=createOriginalNativeController({initialState:state,advanceHour:metered});
+  const root=new Element(document,"main");
+  const ui=mountNativeWorldConsole({controller,root,scene:{renderNativeWorld(){}}});
+  const panel=root.children[0].children.find(e=>e.dataset.nativeFarmMeter==="true");
+  assert.equal(panel.hidden,true);
+  root.children[0].children[2].click();
+  assert.equal(panel.hidden,false);
+  assert.deepEqual(panel.children[1].children.map(e=>e.textContent),[
+    "heater #h","60.00 / 60.00 Wh delivered · 0.00 Wh unmet",
+    "fan #f","30.00 / 120.00 Wh delivered · 90.00 Wh unmet"]);
+  ui.editAsset("tank",draft=>{draft.waterCapacityL=12;});
+  assert.equal(panel.hidden,true);
+  assert.equal(panel.children.length,0);
   ui.dispose();
 });
