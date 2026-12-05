@@ -109,6 +109,37 @@ def verify(browser, origin, kind):
         imported = page.evaluate("""() => window.HomesteadApp.editList().map(
             ({id,type,x,z,angle}) => ({id,type,x,z,angle}))""")
         assert imported == before, (kind, before, imported)
+        # Reject a wrong-version file through the real chooser while a valid undo exists.
+        saved_slot = page.evaluate('localStorage.getItem("homestead.visual-layout.v1")')
+        with page.expect_file_chooser() as rejected:
+            page.get_by_role("button", name="Open layout file", exact=True).click()
+        rejected.value.set_files({
+            "name": download.suggested_filename,
+            "mimeType": "application/json",
+            "buffer": b'{"version":2,"layout":{}}',
+        })
+        expect(page.locator("#editStatus")).to_contain_text("Unsupported layout version")
+        assert page.evaluate("""() => window.HomesteadApp.editList().map(
+            ({id,type,x,z,angle}) => ({id,type,x,z,angle}))""") == imported, kind
+        assert page.evaluate('localStorage.getItem("homestead.visual-layout.v1")') == saved_slot, kind
+        # The next Undo must still undo the successful import, not the rejection.
+        page.get_by_role("button", name="Undo", exact=True).click()
+        assert not page.evaluate(
+            "id => window.HomesteadApp.editList().some(object=>object.id===id)", placed["id"]
+        ), "Rejected file must not consume or insert an undo step"
+        # Reopen with the same filename on the same page.
+        with page.expect_file_chooser() as recovered:
+            page.get_by_role("button", name="Open layout file", exact=True).click()
+        recovered.value.set_files({
+            "name": download.suggested_filename,
+            "mimeType": "application/json",
+            "buffer": download.path().read_bytes(),
+        })
+        expect(page.locator("#editStatus")).to_have_text("Layout file opened. Undo to go back.")
+        assert page.evaluate("""() => window.HomesteadApp.editList().map(
+            ({id,type,x,z,angle}) => ({id,type,x,z,angle}))""") == imported, kind
+        assert page.evaluate('localStorage.getItem("homestead.visual-layout.v1")') == saved_slot, kind
+        print(f"PASS: {kind} rejected wrong-version file, preserved undo and save, and reopened valid file")
         page.get_by_role("button", name="Load layout", exact=True).click()
         expect(page.locator("#editStatus")).to_contain_text("Saved layout collides or exceeds terrain")
         page.get_by_role("button", name="Undo", exact=True).click()
