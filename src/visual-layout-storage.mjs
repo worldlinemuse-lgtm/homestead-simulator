@@ -1,4 +1,5 @@
 export const LAYOUT_STORAGE_KEY="homestead.visual-layout.v1";
+export const MAX_LAYOUT_LENGTH=100000;
 export function validateLayout(value,siteIds,types){
  const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(key=>Object.hasOwn(v,key));
  const point=v=>exact(v,["x","z","angle"])&&[v.x,v.z,v.angle].every(Number.isFinite)&&Math.abs(v.x)<=1000&&Math.abs(v.z)<=1000&&Math.abs(v.angle)<=1e6;
@@ -12,7 +13,7 @@ export function validateLayout(value,siteIds,types){
 }
 export function encodeLayout(layout){
  const raw=JSON.stringify({version:1,layout});
- if(raw.length>100000)throw new RangeError("Saved layout too large");
+ if(raw.length>MAX_LAYOUT_LENGTH)throw new RangeError("Saved layout too large");
  return raw;
 }
 export function saveLayout(storage,layout){
@@ -25,7 +26,7 @@ export function loadLayout(storage){
 }
 export function decodeLayout(raw){
  if(typeof raw!=="string")throw new TypeError("Layout must be JSON text");
- if(raw.length>100000)throw new RangeError("Saved layout too large");
+ if(raw.length>MAX_LAYOUT_LENGTH)throw new RangeError("Saved layout too large");
  const data=JSON.parse(raw);
  if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).sort().join(",")!=="layout,version"||data.version!==1)throw new RangeError("Unsupported layout version");
  return data.layout;

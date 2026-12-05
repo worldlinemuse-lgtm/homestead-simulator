@@ -1,4 +1,4 @@
-import {LAYOUT_STORAGE_KEY,saveLayout,loadLayout} from "./visual-layout-storage.mjs";
+import {LAYOUT_STORAGE_KEY,MAX_LAYOUT_LENGTH,saveLayout,loadLayout,encodeLayout,decodeLayout} from "./visual-layout-storage.mjs";
 import {makeScene} from "./scene.js";
 import {installFarmNativeStudy} from "./farm-study-ui.mjs";
 import {nativeLedgerCsv} from "./native-ledger.mjs";
@@ -577,13 +577,38 @@ $("objectDuplicate").addEventListener("click",()=>runEdit(()=>scene.editor.dupli
 $("objectRemove").addEventListener("click",()=>runEdit(()=>scene.editor.remove()));
 $("objectUndo").addEventListener("click",()=>runEdit(()=>scene.editor.undo()));
 $("objectRedo").addEventListener("click",()=>runEdit(()=>scene.editor.redo()));
+function restoreEditorLayout(layout,message){
+ scene.editor.restoreLayout(layout);refreshObjectEditor();redraw(activeSnapshot());editMessage(message);
+}
+
+const portableLayoutInput=document.createElement("input");
+portableLayoutInput.type="file";
+portableLayoutInput.accept=".json,application/json";
+portableLayoutInput.hidden=true;
+portableLayoutInput.addEventListener("change",async ()=>{
+ const file=portableLayoutInput.files?.[0];
+ portableLayoutInput.value="";
+ if(!file)return;
+ try{
+  if(file.size>MAX_LAYOUT_LENGTH)throw new RangeError("Layout file too large");
+  restoreEditorLayout(decodeLayout(await file.text()),"Layout file opened. Undo to go back.");
+ }catch(error){editMessage(error.message,true);}
+});
+const layoutActions=$("objectRedo").parentElement;
+layoutActions.append(portableLayoutInput);
 for(const [label,action] of [
  ["Save layout",()=>{saveLayout(localStorage,scene.editor.layout());editMessage("Layout saved on this device");}],
- ["Load layout",()=>{const layout=loadLayout(localStorage);scene.editor.restoreLayout(layout);refreshObjectEditor();redraw(activeSnapshot());editMessage("Saved layout restored");}],
- ["Clear saved layout",()=>{if(window.confirm("Clear the saved layout? The current scene stays unchanged.")){localStorage.removeItem(LAYOUT_STORAGE_KEY);editMessage("Saved layout cleared");}}]
+ ["Load layout",()=>restoreEditorLayout(loadLayout(localStorage),"Saved layout restored")],
+ ["Clear saved layout",()=>{if(window.confirm("Clear the saved layout? The current scene stays unchanged.")){localStorage.removeItem(LAYOUT_STORAGE_KEY);editMessage("Saved layout cleared");}}],
+ ["Download layout file",()=>{
+  const blob=new Blob([encodeLayout(scene.editor.layout())],{type:"application/json"}),url=URL.createObjectURL(blob);
+  const link=document.createElement("a");link.href=url;link.download="homestead-layout.json";
+  link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);editMessage("Layout file prepared");
+ }],
+ ["Open layout file",()=>portableLayoutInput.click()]
 ]){
  const button=document.createElement("button");button.type="button";button.textContent=label;button.style.minHeight="44px";
- $("objectRedo").parentElement.append(button);
+ layoutActions.append(button);
  button.addEventListener("click",()=>{try{action();}catch(error){editMessage(error.message,true);}});
 }
 

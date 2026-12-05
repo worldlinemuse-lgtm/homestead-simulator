@@ -89,6 +89,33 @@ def verify(browser, origin, kind):
             ({id,type,x,z,angle}) => ({id,type,x,z,angle}))""")
         assert after == before, (kind, before, after)
         print(f"PASS: {kind} rejected impossible saved layout without changing geometry")
+        # A portable file round trip works offline and leaves the saved slot alone.
+        with page.expect_download() as outgoing:
+            page.get_by_role("button", name="Download layout file", exact=True).click()
+        download = outgoing.value
+        assert download.suggested_filename == "homestead-layout.json", kind
+        page.get_by_role("button", name="Undo", exact=True).click()
+        assert not page.evaluate(
+            "id => window.HomesteadApp.editList().some(object=>object.id===id)", placed["id"]
+        ), "Undo after the failed restore must remove the valid restored prop"
+        with page.expect_file_chooser() as incoming:
+            page.get_by_role("button", name="Open layout file", exact=True).click()
+        incoming.value.set_files({
+            "name": download.suggested_filename,
+            "mimeType": "application/json",
+            "buffer": download.path().read_bytes(),
+        })
+        expect(page.locator("#editStatus")).to_have_text("Layout file opened. Undo to go back.")
+        imported = page.evaluate("""() => window.HomesteadApp.editList().map(
+            ({id,type,x,z,angle}) => ({id,type,x,z,angle}))""")
+        assert imported == before, (kind, before, imported)
+        page.get_by_role("button", name="Load layout", exact=True).click()
+        expect(page.locator("#editStatus")).to_contain_text("Saved layout collides or exceeds terrain")
+        page.get_by_role("button", name="Undo", exact=True).click()
+        assert not page.evaluate(
+            "id => window.HomesteadApp.editList().some(object=>object.id===id)", placed["id"]
+        ), "Opening a layout file must create one undo step"
+        print(f"PASS: {kind} downloaded and reopened a layout file offline, preserving undo and local save")
         assert not errors, (kind, errors)
         print(f"PASS: {kind} restored object identity, position and heading offline")
 
@@ -105,6 +132,7 @@ def main():
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(
                     headless=True,
+                    executable_path=os.environ.get("HOMESTEAD_CHROMIUM_EXECUTABLE"),
                     args=["--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
                 )
                 for mode in modes:
