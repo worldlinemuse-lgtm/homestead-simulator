@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise saved-layout persistence through the Homestead UI with no network."""
+import json
 import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -109,6 +110,43 @@ def verify(browser, origin, kind):
         imported = page.evaluate("""() => window.HomesteadApp.editList().map(
             ({id,type,x,z,angle}) => ({id,type,x,z,angle}))""")
         assert imported == before, (kind, before, imported)
+        # Each rejected import must preserve the entire scene, saved slot and undo.
+        valid_bytes = download.path().read_bytes()
+        impossible = json.loads(valid_bytes)
+        prop = next(p for p in impossible["layout"]["props"] if p["id"] == placed["id"])
+        prop["x"], prop["z"] = 999, 999
+        for label, payload, message in (
+            ("malformed JSON", b'{"version":', "Unexpected"),
+            ("impossible geometry", json.dumps(impossible).encode(), "Saved layout collides or exceeds terrain"),
+        ):
+            saved_before = page.evaluate('localStorage.getItem("homestead.visual-layout.v1")')
+            with page.expect_file_chooser() as rejected:
+                page.get_by_role("button", name="Open layout file", exact=True).click()
+            rejected.value.set_files({
+                "name": download.suggested_filename,
+                "mimeType": "application/json",
+                "buffer": payload,
+            })
+            expect(page.locator("#editStatus")).to_contain_text(message)
+            assert page.evaluate("""() => window.HomesteadApp.editList().map(
+                ({id,type,x,z,angle}) => ({id,type,x,z,angle}))""") == imported, (kind, label)
+            assert page.evaluate('localStorage.getItem("homestead.visual-layout.v1")') == saved_before, (kind, label)
+            page.get_by_role("button", name="Undo", exact=True).click()
+            assert not page.evaluate(
+                "id => window.HomesteadApp.editList().some(object=>object.id===id)", placed["id"]
+            ), (kind, label, "rejection changed undo")
+            with page.expect_file_chooser() as recovered:
+                page.get_by_role("button", name="Open layout file", exact=True).click()
+            recovered.value.set_files({
+                "name": download.suggested_filename,
+                "mimeType": "application/json",
+                "buffer": valid_bytes,
+            })
+            expect(page.locator("#editStatus")).to_have_text("Layout file opened. Undo to go back.")
+            assert page.evaluate("""() => window.HomesteadApp.editList().map(
+                ({id,type,x,z,angle}) => ({id,type,x,z,angle}))""") == imported, (kind, label)
+            assert page.evaluate('localStorage.getItem("homestead.visual-layout.v1")') == saved_before, (kind, label)
+            print(f"PASS: {kind} rejected {label}, preserved geometry, save and undo, and recovered")
         # Reject a wrong-version file through the real chooser while a valid undo exists.
         saved_slot = page.evaluate('localStorage.getItem("homestead.visual-layout.v1")')
         with page.expect_file_chooser() as rejected:
