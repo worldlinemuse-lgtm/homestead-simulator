@@ -115,8 +115,16 @@ def verify(browser, origin, kind):
         impossible = json.loads(valid_bytes)
         prop = next(p for p in impossible["layout"]["props"] if p["id"] == placed["id"])
         prop["x"], prop["z"] = 999, 999
+        collision = json.loads(valid_bytes)
+        original = next(p for p in collision["layout"]["props"] if p["id"] == placed["id"])
+        ids = {p["id"] for p in collision["layout"]["props"]}
+        serial = 999999999
+        while f"prop-{serial}" in ids:
+            serial -= 1
+        collision["layout"]["props"].append(dict(original, id=f"prop-{serial}"))
         for label, payload, message in (
             ("malformed JSON", b'{"version":', "Unexpected"),
+            ("overlapping props", json.dumps(collision).encode(), "Saved layout collides or exceeds terrain"),
             ("impossible geometry", json.dumps(impossible).encode(), "Saved layout collides or exceeds terrain"),
         ):
             saved_before = page.evaluate('localStorage.getItem("homestead.visual-layout.v1")')
