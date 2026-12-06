@@ -1,3 +1,4 @@
+import {validateLayout} from "./visual-layout-storage.mjs";
 import * as THREE from "three";
 import {nativeFarmWorldPoses,nativeFarmComponentFootprint,FEET_TO_METRES} from "./upstream/farm-world/pose-adapter.mjs";
 import {frameDeltaSeconds,smoothAlpha,gaitPose,chickenFootPhase,chickenSwingLift,
@@ -2113,6 +2114,27 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     undoHistory.push(visualLayout());if(undoHistory.length>35)undoHistory.shift();
     applyVisualLayout(next);return true;
   }
+  function restoreSavedLayout(value){
+    if(dragging||pendingPlaceType)throw new Error("Finish current placement before loading");
+    const next=validateLayout(value,[...siteRoots.keys()],PROP_TYPES);
+    const before=visualLayout(),priorSelection=selectedEditId,priorSerial=serial;
+    if(JSON.stringify(next)===JSON.stringify(before))return selectVisualObject(selectedEditId);
+    try{
+      applyVisualLayout(next);
+      for(const [id,entry] of editableObjects){
+        const previous=id==="garden"?before.garden:before.sites[id]||before.props.find(p=>p.id===id);
+        const current=entry.root;
+        if(previous&&previous.x===current.position.x&&previous.z===current.position.z&&previous.angle===current.rotation.y&&(!previous.type||previous.type===entry.type))continue;
+        if(!insidePlacement(current,id))throw new RangeError("Saved layout collides or exceeds terrain: "+id);
+      }
+      serial=Math.max(serial,...next.props.map(p=>Number(p.id.slice(5))),0);
+    }catch(error){
+      applyVisualLayout(before);selectedEditId=priorSelection;serial=priorSerial;outlineSignature="";
+      throw error;
+    }
+    registerUndo(before);outlineSignature="";
+    return selectVisualObject(selectedEditId);
+  }
   function resetVisualLayout(){
     cancelPlacement();undoHistory.length=0;redoHistory.length=0;
     applyVisualLayout({garden:{x:GARDEN_PLAN.x,z:GARDEN_PLAN.z,angle:0},
@@ -2162,7 +2184,7 @@ export function makeScene(canvas,onSelect=()=>{},farmVisual=null){
     swap:swapVisualObject,move:shiftVisualObject,rotate:rotateVisualObject,
     remove:removeVisualObject,undo:undoVisualEdit,redo:redoVisualEdit,reset:resetVisualLayout,
     moveTo:moveSelectedTo,
-    layout:visualLayout,
+    layout:visualLayout,restoreLayout:restoreSavedLayout,
     focus(){
       const root=editableObjects.get(selectedEditId)?.root;
       if(!root)throw new RangeError('No object selected');
